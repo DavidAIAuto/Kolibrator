@@ -1,0 +1,82 @@
+name: aether-quant
+
+x-api-common: &api-common
+  build:
+    context: ./services/api
+  env_file: .env
+  depends_on:
+    db:
+      condition: service_healthy
+    redis:
+      condition: service_healthy
+  volumes:
+    # Trained model artifacts are produced by scripts/train_*.py on the host.
+    - ./services/api/artifacts:/app/artifacts
+  networks: [aether_net]
+  restart: unless-stopped
+
+services:
+  db:
+    image: timescale/timescaledb-ha:pg16
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-aether}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-aether_pass}
+      POSTGRES_DB: ${POSTGRES_DB:-aether_quant}
+    ports:
+      - "5432:5432"
+    volumes:
+      - pgdata:/home/postgres/pgdata
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-aether} -d ${POSTGRES_DB:-aether_quant}"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+    networks: [aether_net]
+    restart: unless-stopped
+
+  redis:
+    image: redis:7-alpine
+    command: ["redis-server", "--appendonly", "yes"]
+    ports:
+      - "6379:6379"
+    volumes:
+      - redisdata:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+    networks: [aether_net]
+    restart: unless-stopped
+
+  api:
+    <<: *api-common
+    command: ["uvicorn", "app.main:app", "--host", "0.0.0.0", "--port", "8000"]
+    ports:
+      - "8000:8000"
+
+  worker:
+    <<: *api-common
+    command: ["arq", "app.workers.settings.WorkerSettings"]
+
+  web:
+    image: node:20-alpine
+    working_dir: /app
+    command: ["sh", "-c", "npm ci && npm run dev"]
+    environment:
+      NEXT_PUBLIC_API_URL: http://localhost:8000
+    ports:
+      - "3000:3000"
+    volumes:
+      - ./apps/web:/app
+      - /app/node_modules
+    depends_on: [api]
+    networks: [aether_net]
+
+networks:
+  aether_net:
+    driver: bridge
+
+volumes:
+  pgdata:
+  redisdata:

@@ -1,0 +1,40 @@
+@import "tailwindcss";
+
+/* Aether Quant terminal tokens (TECH_SPEC §12.1). Dark-first. */
+@theme {
+  --color-canvas: #0a0b0e;
+  --color-surface: #12141a;
+  --color-surface-hover: #181b23;
+  --color-border: #242936;
+  --color-muted: #8b93a7;
+  --color-fg: #e6e8ee;
+
+  --color-brand: #f97316;
+  --color-bull: #10b981;
+  --color-bear: #ef4444;
+  --color-warn: #f59e0b;
+
+  --font-sans: var(--font-inter), ui-sans-serif, system-ui, sans-serif;
+  --font-mono: var(--font-jetbrains), ui-monospace, SFMono-Regular, monospace;
+}
+
+html {
+  color-scheme: dark;
+}
+
+body {
+  background: var(--color-canvas);
+  color: var(--color-fg);
+  font-family: var(--font-sans);
+  -webkit-font-smoothing: antialiased;
+}
+
+/* All numerical cells: mono + tabular figures */
+.num {
+  font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums;
+}
+
+::selection {
+  background: color-mix(in srgb, var(--color-brand) 35%, transparent);
+}

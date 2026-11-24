@@ -1,0 +1,36 @@
+import { apiFetch } from "./api-client";
+
+export interface SSEEvent {
+  event: string;
+  data: Record<string, unknown>;
+}
+
+/** POST + parse a text/event-stream body (EventSource cannot send auth headers). */
+export async function* postSSE(path: string, body: unknown, signal?: AbortSignal): AsyncGenerator<SSEEvent> {
+  const res = await apiFetch(path, { method: "POST", body: JSON.stringify(body), signal });
+  if (!res.body) return;
+  const reader = res.body.getReader();
+  const decoder = new TextDecoder();
+  let buf = "";
+  for (;;) {
+    const { value, done } = await reader.read();
+    if (done) break;
+    buf += decoder.decode(value, { stream: true });
+    let idx: number;
+    while ((idx = buf.indexOf("\n\n")) >= 0) {
+      const raw = buf.slice(0, idx);
+      buf = buf.slice(idx + 2);
+      let event = "message";
+      let data = "";
+      for (const line of raw.split("\n")) {
+        if (line.startsWith("event: ")) event = line.slice(7).trim();
+        else if (line.startsWith("data: ")) data += line.slice(6);
+      }
+      try {
+        yield { event, data: data ? JSON.parse(data) : {} };
+      } catch {
+        /* ignore malformed frame */
+      }
+    }
+  }
+}

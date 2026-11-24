@@ -1,0 +1,12 @@
+.env
+.venv/
+__pycache__/
+*.pyc
+.mypy_cache/
+.ruff_cache/
+.pytest_cache/
+node_modules/
+.next/
+services/api/artifacts/models/*
+!services/api/artifacts/models/.gitkeep
+.DS_Store
