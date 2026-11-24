@@ -1,13 +1,11 @@
 import type { ReactNode } from "react";
+import { Logo } from "@/components/layout/Logo";
 
 export function AuthCard({ title, subtitle, children }: { title: string; subtitle: string; children: ReactNode }) {
   return (
     <div className="grid min-h-screen place-items-center px-4">
       <div className="w-full max-w-sm">
-        <div className="mb-8 flex items-center gap-2">
-          <div className="grid h-8 w-8 place-items-center rounded bg-brand font-black text-black">Æ</div>
-          <span className="font-semibold tracking-wide">AETHER QUANT</span>
-        </div>
+        <Logo className="mb-8" markClassName="h-8 w-8" />
         <h1 className="text-2xl font-semibold tracking-tight">{title}</h1>
         <p className="mt-1 text-sm text-muted">{subtitle}</p>
         <div className="mt-6 rounded-lg border border-border bg-surface p-6">{children}</div>

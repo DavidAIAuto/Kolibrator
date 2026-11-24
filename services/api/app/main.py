@@ -22,7 +22,7 @@ async def lifespan(_: FastAPI) -> AsyncIterator[None]:
     await engine.dispose()
 
 
-app = FastAPI(title="Aether Quant API", version="0.1.0", lifespan=lifespan)
+app = FastAPI(title="KOLIBRATOR API", version="0.1.0", lifespan=lifespan)
 
 app.add_middleware(
     CORSMiddleware,

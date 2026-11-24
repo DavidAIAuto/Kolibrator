@@ -4,7 +4,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 ## Project
 
-Aether Quant: probabilistic predictions for forex, stocks and football, with an LLM assistant that explains them. Monorepo:
+KOLIBRATOR: probabilistic predictions for forex, stocks and football, with an LLM assistant that explains them. Monorepo:
 - `services/api`: Python 3.12 FastAPI backend, ARQ worker, quant engines (managed with `uv`)
 - `apps/web`: Next.js 15 / React 19 / Tailwind 4 frontend (npm)
 - `docker-compose.yml`: TimescaleDB (pg16), Redis, api, worker, web. Config comes from `.env` (template: `.env.example`).

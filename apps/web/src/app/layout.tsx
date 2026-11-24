@@ -7,7 +7,7 @@ const inter = Inter({ subsets: ["latin"], variable: "--font-inter" });
 const mono = JetBrains_Mono({ subsets: ["latin"], variable: "--font-jetbrains" });
 
 export const metadata: Metadata = {
-  title: "Aether Quant",
+  title: "KOLIBRATOR",
   description: "Probabilistic market & sports intelligence terminal",
 };
 

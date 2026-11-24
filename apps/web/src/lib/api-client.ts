@@ -76,7 +76,7 @@ export async function apiFetch(path: string, init: RequestInit = {}, retry = tru
   try {
     res = await fetch(`${API_URL}${path}`, { ...init, headers, credentials: "include" });
   } catch {
-    throw new ApiError(0, "Cannot reach the Aether Quant API. Is the backend running?");
+    throw new ApiError(0, "Cannot reach the KOLIBRATOR API. Is the backend running?");
   }
   if (res.status === 401 && retry && !path.startsWith("/api/v1/auth/")) {
     if (await refreshAccessToken()) return apiFetch(path, init, false);

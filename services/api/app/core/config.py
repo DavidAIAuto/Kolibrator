@@ -51,7 +51,7 @@ class Settings(BaseSettings):
 
     # Notifications
     resend_api_key: SecretStr | None = None
-    email_from: str = "alerts@aetherquant.local"
+    email_from: str = "alerts@kolibrator.local"
     telegram_bot_token: SecretStr | None = None
 
     @field_validator(

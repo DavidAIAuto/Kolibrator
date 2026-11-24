@@ -1,6 +1,6 @@
 @import "tailwindcss";
 
-/* Aether Quant terminal tokens (TECH_SPEC §12.1). Dark-first. */
+/* KOLIBRATOR terminal tokens (TECH_SPEC §12.1). Dark-first. */
 @theme {
   --color-canvas: #0a0b0e;
   --color-surface: #12141a;
