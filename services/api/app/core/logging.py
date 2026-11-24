@@ -14,6 +14,10 @@ def configure_logging() -> None:
         structlog.dev.ConsoleRenderer() if settings.is_dev else structlog.processors.JSONRenderer()
     )
     logging.basicConfig(format="%(message)s", stream=sys.stdout, level=logging.INFO)
+    # httpx/httpcore log full request URLs at INFO, and several vendors take the API key
+    # as a query parameter (`apikey=`), so keep them at WARNING.
+    for noisy in ("httpx", "httpcore"):
+        logging.getLogger(noisy).setLevel(logging.WARNING)
     structlog.configure(
         processors=[
             structlog.contextvars.merge_contextvars,

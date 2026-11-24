@@ -48,8 +48,12 @@ class TwelveDataProvider(BaseHTTPProvider, MarketDataProvider):
         equities_delayed: bool = True,
         credits_per_minute: int = 8,
     ) -> None:
+        # Twelve Data enforces credits per minute, so any 60 s window may hold at most
+        # `capacity + 60 * refill` requests. Splitting N evenly keeps that ≤ N while still
+        # allowing a burst large enough for one multi-timeframe FX analysis (4 calls at N=8).
+        half = max(credits_per_minute // 2, 1)
         bucket = TokenBucket(
-            redis, self.name, capacity=credits_per_minute, refill_per_sec=credits_per_minute / 60
+            redis, self.name, capacity=half, refill_per_sec=(credits_per_minute - half) / 60
         )
         super().__init__(api_key, redis, client=client, bucket=bucket)
         # Conservative default: label equity data delayed unless the plan is known real-time.

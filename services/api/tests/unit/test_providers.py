@@ -138,6 +138,7 @@ async def test_error_in_200_body_counts_toward_breaker(redis: FakeAsyncRedis) ->
     td = TwelveDataProvider(
         "k", redis, client=mock_client(lambda _: httpx.Response(200, json=body))
     )
+    td.bucket = None  # isolate the breaker from the local rate limiter
     for _ in range(3):
         with pytest.raises(ProviderUnavailable):
             await td.get_latest_quote("EUR/USD")
