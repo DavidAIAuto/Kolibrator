@@ -11,7 +11,7 @@ from collections.abc import Awaitable, Callable
 from datetime import UTC, datetime, timedelta
 from typing import Any
 
-from pydantic import BaseModel, Field, ValidationError
+from pydantic import BaseModel, Field, ValidationError, field_validator
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -32,8 +32,14 @@ class GetPredictionEvidence(BaseModel):
 
 class GetModelPerformance(BaseModel):
     domain: str = Field(pattern="^(FOREX|STOCK|SPORTS)$")
-    horizon: str
+    horizon: str = Field(description="e.g. 1h, 4h, 1d, 1w, 1m")
     instrument_id: uuid.UUID | None = None
+
+    @field_validator("horizon")
+    @classmethod
+    def _lowercase(cls, v: str) -> str:
+        # Registry names and stored predictions use lowercase horizons (fx_lgbm_1d).
+        return v.strip().lower()
 
 
 class GetUpcomingCatalysts(BaseModel):

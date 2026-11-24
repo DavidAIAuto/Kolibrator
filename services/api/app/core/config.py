@@ -35,7 +35,8 @@ class Settings(BaseSettings):
     llm_provider: Literal["anthropic", "openai"] = "anthropic"
     anthropic_api_key: SecretStr | None = None
     openai_api_key: SecretStr | None = None
-    llm_model_name: str = "claude-sonnet-5-5"
+    llm_model_name: str = "claude-sonnet-5-5"  # used when llm_provider == "anthropic"
+    openai_model_name: str = "gpt-5.5"  # used when llm_provider == "openai"
 
     # Market & Sports Providers
     twelvedata_api_key: SecretStr | None = None

@@ -84,6 +84,15 @@ def test_percentages_without_probability_keywords_are_ignored() -> None:
     assert res.ok and res.checked == 0
 
 
+def test_percentages_stated_in_engine_text_are_traceable() -> None:
+    # The sports engine writes the model-vs-market gap only as text in conflicting_signals.
+    pack = {"conflicting_signals": ["Model AWAY 33.4% vs de-vigged market 22.8% (+10.6%)"]}
+    text = "The model's probability for the away win exceeds the market by +10.6%."
+    assert verify_text(text, pack).ok
+    # Strings do not open a loophole: figures absent from them are still flagged.
+    assert not verify_text("The away win probability is 61.0%.", pack).ok
+
+
 def test_tool_results_extend_the_allowed_set() -> None:
     text = "The active model's directional accuracy implies a 54.8% hit rate."
     assert not verify_text(text, EVIDENCE).ok
@@ -204,7 +213,9 @@ async def test_chat_without_llm_key_reports_unavailable(monkeypatch: pytest.Monk
     from app.ai import service
     from app.core.config import Settings
 
-    monkeypatch.setattr(service, "get_settings", lambda: Settings(anthropic_api_key=None))
+    monkeypatch.setattr(
+        service, "get_settings", lambda: Settings(llm_provider="anthropic", anthropic_api_key=None)
+    )
 
     async def ex(n: str, r: Any) -> tuple[str, bool]:
         return "{}", False
@@ -244,3 +255,44 @@ def test_evidence_timestamp_fixture_is_valid() -> None:
     assert PredictionEvidencePack.model_validate(EVIDENCE).as_of_timestamp == datetime(
         2026, 11, 21, 12, tzinfo=UTC
     )
+
+
+# ------------------------------------------------------------------ OpenAI provider
+def test_openai_selected_and_requires_key() -> None:
+    from pydantic import SecretStr
+
+    from app.ai import service
+    from app.core.config import Settings
+
+    client = service.get_llm_client(
+        Settings(llm_provider="openai", openai_api_key=SecretStr("sk-test"), openai_model_name="m")
+    )
+    assert isinstance(client, service.OpenAILLMClient)
+    assert client.model == "m"
+    with pytest.raises(service.LLMUnavailable, match="OPENAI_API_KEY"):
+        service.get_llm_client(Settings(llm_provider="openai", openai_api_key=SecretStr("")))
+
+
+def test_openai_tool_and_message_conversion() -> None:
+    from app.ai import service
+
+    source = ai_tools.anthropic_tools()
+    converted = service.openai_tools(source)
+    assert converted
+    for src, dst in zip(source, converted, strict=True):
+        assert dst == {
+            "type": "function",
+            "name": src["name"],
+            "description": src["description"],
+            "parameters": src["input_schema"],
+        }
+    assert service.openai_input([{"role": "user", "content": "hi"}]) == [
+        {"role": "user", "content": "hi"}
+    ]
+    with pytest.raises(TypeError):
+        service.openai_input([{"role": "user", "content": [{"type": "text", "text": "x"}]}])
+
+
+def test_model_performance_horizon_is_case_insensitive() -> None:
+    # The model may write "1D"; the registry stores fx_lgbm_1d.
+    assert ai_tools.GetModelPerformance(domain="FOREX", horizon=" 1D ").horizon == "1d"

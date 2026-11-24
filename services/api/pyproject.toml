@@ -26,6 +26,7 @@ dependencies = [
     "statsmodels>=0.14",
     "pandas-ta>=0.3.14b0",
     "anthropic>=0.40",
+    "openai>=3.58.0",
 ]
 
 [dependency-groups]

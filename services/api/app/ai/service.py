@@ -11,6 +11,7 @@ from dataclasses import dataclass
 from typing import Any, Literal, Protocol, cast
 
 import anthropic
+import openai
 from anthropic.types.beta import BetaMessageParam
 from pydantic import BaseModel
 
@@ -141,10 +142,116 @@ class AnthropicLLMClient:
         return resp.parsed_output
 
 
+def openai_tools(tools: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """Anthropic tool definitions → OpenAI Responses API function tools."""
+    return [
+        {
+            "type": "function",
+            "name": t["name"],
+            "description": t.get("description", ""),
+            "parameters": t["input_schema"],
+        }
+        for t in tools
+    ]
+
+
+def openai_input(messages: list[BetaMessageParam]) -> list[dict[str, Any]]:
+    """Plain-text chat turns (the only shape callers build) → Responses API input items."""
+    out: list[dict[str, Any]] = []
+    for m in messages:
+        if not isinstance(m["content"], str):
+            raise TypeError("OpenAI client only accepts plain-text turns from callers")
+        out.append({"role": m["role"], "content": m["content"]})
+    return out
+
+
+class OpenAILLMClient:
+    """Same contract as AnthropicLLMClient, on the OpenAI Responses API."""
+
+    def __init__(self, settings: Settings) -> None:
+        if settings.openai_api_key is None or not settings.openai_api_key.get_secret_value():
+            raise LLMUnavailable("OPENAI_API_KEY is not configured")
+        self.model = settings.openai_model_name
+        self.client = openai.AsyncOpenAI(api_key=settings.openai_api_key.get_secret_value())
+
+    async def stream_chat(
+        self,
+        system: str,
+        messages: list[BetaMessageParam],
+        tools: list[dict[str, Any]],
+        execute: ToolExecutor,
+    ) -> AsyncIterator[StreamEvent]:
+        items: list[Any] = openai_input(messages)
+        fn_tools = openai_tools(tools)
+        try:
+            for _ in range(MAX_TOOL_ROUNDS):
+                async with self.client.responses.stream(
+                    model=self.model,
+                    instructions=system,
+                    input=items,
+                    tools=cast(Any, fn_tools),
+                    max_output_tokens=16000,
+                ) as stream:
+                    async for event in stream:
+                        if event.type == "response.output_text.delta":
+                            yield StreamEvent("token", {"text": event.delta})
+                    final = await stream.get_final_response()
+                if any(
+                    c.type == "refusal"
+                    for o in final.output
+                    if o.type == "message"
+                    for c in o.content
+                ):
+                    yield StreamEvent("refusal", {"detail": "The model declined this request."})
+                    break
+                # Echo every output item (incl. reasoning) back so the next round has context.
+                items += [o.model_dump(exclude_none=True) for o in final.output]
+                calls = [o for o in final.output if o.type == "function_call"]
+                if not calls:
+                    break
+                for c in calls:
+                    yield StreamEvent("tool", {"name": c.name})
+                    try:
+                        args = json.loads(c.arguments or "{}")
+                    except json.JSONDecodeError:
+                        out, is_err = json.dumps({"error": "arguments were not valid JSON"}), True
+                    else:
+                        out, is_err = await execute(c.name, args)
+                    items.append(
+                        {
+                            "type": "function_call_output",
+                            "call_id": c.call_id,
+                            "output": out if not is_err else f"ERROR: {out}",
+                        }
+                    )
+            yield StreamEvent("done", {})
+        except openai.RateLimitError:
+            yield StreamEvent("error", {"code": "LLM_RATE_LIMITED", "detail": "Rate limited"})
+        except openai.APIStatusError as exc:
+            log.warning("llm_api_error", provider="openai", status=exc.status_code)
+            yield StreamEvent("error", {"code": "LLM_ERROR", "detail": f"HTTP {exc.status_code}"})
+        except openai.APIConnectionError:
+            yield StreamEvent("error", {"code": "LLM_UNREACHABLE", "detail": "Connection error"})
+
+    async def explain(self, system: str, messages: list[BetaMessageParam]) -> ExplanationDraft:
+        resp = await self.client.responses.parse(
+            model=self.model,
+            instructions=system,
+            input=cast(Any, openai_input(messages)),
+            text_format=ExplanationDraft,
+            max_output_tokens=8000,
+        )
+        if resp.output_parsed is None:
+            raise LLMUnavailable("The model declined to produce an explanation")
+        return resp.output_parsed
+
+
 def get_llm_client(settings: Settings | None = None) -> LLMClient:
     s = settings or get_settings()
     if s.llm_provider == "anthropic":
         return AnthropicLLMClient(s)
+    if s.llm_provider == "openai":
+        return OpenAILLMClient(s)
     raise LLMUnavailable(f"LLM provider '{s.llm_provider}' is not implemented yet")
 
 

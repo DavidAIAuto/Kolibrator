@@ -57,6 +57,12 @@ def _walk_numbers(obj: Any, out: set[float], key: str = "") -> None:
             out.add(round(v * 100, 6))
             out.add(round(100 - v * 100, 6))
         return
+    if isinstance(obj, str):
+        # Engine-authored text (e.g. conflicting_signals: "model 33.4% vs market 22.8%
+        # (+10.6%)") is deterministic output, so the percentages it states are traceable.
+        for m in PCT_RE.finditer(obj):
+            out.add(round(abs(float(m.group(1))), 6))
+        return
     if isinstance(obj, dict):
         for k, v in obj.items():
             _walk_numbers(v, out, str(k))
