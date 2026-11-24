@@ -1,0 +1,64 @@
+# CLAUDE.md
+
+This file provides guidance to Claude Code (claude.ai/code) when working with code in this repository.
+
+## Project
+
+Aether Quant: probabilistic predictions for forex, stocks and football, with an LLM assistant that explains them. Monorepo:
+- `services/api`: Python 3.12 FastAPI backend, ARQ worker, quant engines (managed with `uv`)
+- `apps/web`: Next.js 15 / React 19 / Tailwind 4 frontend (npm)
+- `docker-compose.yml`: TimescaleDB (pg16), Redis, api, worker, web. Config comes from `.env` (template: `.env.example`).
+
+Code comments refer to spec sections (`§1.2`, `§7.1`, …) and to delivery phases. Alerts, paper trading and grading are later phases, so their packages and pages are placeholders (`PhasePlaceholder.tsx`).
+
+## Commands
+
+All are in the root `Makefile`. Host targets reach the Docker DB at `localhost:5432`.
+
+```bash
+make install            # uv sync (backend deps)
+make infra              # start only db + redis in Docker
+make migrate-host       # alembic upgrade head against the Docker DB
+make seed               # seed instruments
+make api                # uvicorn --reload on :8000 (host)
+make web                # next dev on :3000
+make up / make down     # full stack in Docker
+
+make test               # unit tests
+make test-all           # unit + guardrails tests
+make test-integration   # needs Postgres running (make infra)
+make lint               # ruff check + mypy app (strict)
+make web-build          # tsc --noEmit + eslint + next build
+make types              # regenerate apps/web/src/lib/types.generated.ts from the FastAPI OpenAPI schema
+
+make train-forex | train-stocks | train-sports   # train models, write artifacts, register them in the DB
+```
+
+Single test: `cd services/api && uv run pytest tests/unit/test_devig.py::test_name -q`
+`tests/conftest.py` sets a test `JWT_SECRET_KEY`. Tests marked `integration` need Postgres.
+
+## Backend architecture (`services/api/app`)
+
+**Request flow for predictions:** `api/v1/*` routers → `services/analysis.py` (`analyze_forex`/`analyze_stocks`/sports) → loads data via `services/data_sync.py` and `services/providers.py` → loads the active model through `engines/common/registry.get_active_model` → runs the domain engine (`engines/{forex,stocks,sports}/engine.py`) in a thread → returns an `EngineResult` (`engines/common/result.py`) → persisted as a `Prediction`. A prediction is only saved when a deployed model exists. Without one, the result is returned but not stored.
+
+**Engines:**
+- `engines/common/walkforward.py`: LightGBM trained with expanding-window folds and an embargo gap. Calibration is out-of-fold isotonic (`calibration.py`). Reported metrics come from the last unseen fold.
+- `engines/common/abstention.py`: deterministic data-quality score, model-confidence score and the abstention gate (`MIN_DATA_QUALITY = 0.65`). Engines must abstain instead of guessing.
+- `engines/common/registry.py`: `ModelArtifact`s are joblib files under `services/api/artifacts/models/<domain>/<model>/<version>.joblib` (gitignored, mounted into Docker). Each has a `model_registry` DB row. Only one row is active per domain/model. On load, the artifact's feature-schema hash must match the row's hash.
+- Sports uses Dixon-Coles (`dixon_coles.py`) and bookmaker odds de-vigging (`devig.py`).
+- **No look-ahead:** features may only use data available at prediction time. For example, fundamentals are filtered by `filing_date`, not `period_end`, and only completed bars are used. `tests/unit/test_leakage.py` enforces this. Keep it passing when you change features.
+
+**Providers (`providers/`):** adapters for Twelve Data, FMP, API-Football and The Odds API. `base.py` has a Redis token bucket, a circuit breaker and a read-through cache. If the upstream fails, the last good payload is served marked `STALE`. If no cached copy exists, `ProviderUnavailable` is raised. Adapters must never fabricate data. `registry.py` lists which providers are implemented and which are configured.
+
+**AI (`ai/`):** `service.py` streams Anthropic chat with read-only tools (`tools.py`) and SSE events. The LLM never produces or changes probabilities. It only receives the read-only `PredictionEvidencePack`. `verifier.py` checks every percentage written next to a probability keyword against the evidence or tool results (±0.2pp). Untraceable numbers trigger a correction prompt. These rules are tested in `tests/guardrails/`.
+
+**Worker:** `workers/settings.py` (ARQ) runs cron syncs: market data every 5 minutes (FX majors; stocks only during US session hours) and sports fixtures/odds every 30 minutes.
+
+**Other:** async SQLAlchemy 2 + asyncpg. Models live in `db/models`, queries in `db/repositories`, migrations in `alembic/versions`. Auth uses argon2 and JWT. The refresh token is an httpOnly cookie scoped to `/api/v1/auth`. Logging uses structlog. Ruff line length is 100. Math symbols in comments are allowed (RUF001-003 ignored).
+
+## Frontend architecture (`apps/web/src`)
+
+- `lib/types.generated.ts` is generated by `make types`. Do not edit it by hand. Regenerate it after changing backend schemas. `lib/api-types.ts` re-exports the named schema types.
+- `lib/api-client.ts`: fetch wrapper with a bearer token that is kept in memory only (Zustand store `stores/auth.ts`). It refreshes the token once, silently, using `credentials: "include"`. `lib/sse.ts` consumes the AI chat stream.
+- App Router pages are one per domain (`forex`, `stocks`, `sports`, …). They share the prediction components in `components/prediction/`, and `lib/prediction-view.ts` turns the evidence pack into view data.
+- API base URL: `NEXT_PUBLIC_API_URL` (default `http://localhost:8000`).
