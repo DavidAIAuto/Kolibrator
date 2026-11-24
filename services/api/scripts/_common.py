@@ -61,3 +61,9 @@ def report(validation: dict[str, object]) -> None:
         if k in validation:
             v = validation[k]
             print(f"    {k:22s} {v:.4f}" if isinstance(v, float) else f"    {k:22s} {v}")
+    brier, base = validation.get("brier"), validation.get("base_rate_brier")
+    if isinstance(brier, float) and isinstance(base, float) and brier >= base:
+        print(
+            "  ⚠ calibrated Brier does not beat the base-rate forecast; the engine will "
+            "mostly abstain via the separation threshold, which is the honest outcome."
+        )

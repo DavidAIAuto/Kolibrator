@@ -83,11 +83,6 @@ async def main(
             )
             print(f"  ✓ trained on {len(X_all)} rows; holdout metrics:")
             report(wf.validation)
-            if wf.validation["brier"] >= wf.validation["base_rate_brier"]:
-                print(
-                    "  ⚠ calibrated Brier does not beat the base-rate forecast; the engine will "
-                    "mostly abstain via the separation threshold, which is the honest outcome."
-                )
             path = save_artifact(art)
             if activate:
                 mid = await register_and_activate(s, art, path)
