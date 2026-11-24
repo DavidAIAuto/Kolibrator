@@ -103,6 +103,53 @@ def match_event(
     return best[1] if best else None
 
 
+# Odds API name (normalized) → API-Football name (normalized), for pairs that the token
+# rule below cannot resolve or would resolve ambiguously ("inter milan" ⊇ "milan").
+TEAM_ALIASES: dict[str, str] = {
+    "inter milan": "inter",
+    "bayern munich": "bayern munchen",
+    "tsg hoffenheim": "1899 hoffenheim",
+    "brest": "stade brestois 29",
+}
+
+
+def _key_tokens(name: str) -> frozenset[str]:
+    """Distinctive tokens: drops club prefixes like SV/RC/CA/BC/TSG and numbers."""
+    toks = normalize_team(name).split()
+    keep = frozenset(t for t in toks if len(t) >= 4 and not t.isdigit())
+    return keep or frozenset(toks)
+
+
+def match_team(odds_name: str, candidates: dict[str, Any]) -> Any | None:
+    """Map an Odds API team name onto one of `candidates` ({display name: value}).
+
+    Deliberately strict: a wrong match silently applies another team's rating, while no
+    match makes the engine abstain. Order: alias → identical token set → the single
+    candidate whose tokens are all contained in the Odds API name. Ties → None.
+    """
+    norm = normalize_team(odds_name)
+    by_norm = {normalize_team(n): v for n, v in candidates.items()}
+    if norm in TEAM_ALIASES:
+        return by_norm.get(TEAM_ALIASES[norm])
+    if norm in by_norm:
+        return by_norm[norm]
+    target = _key_tokens(odds_name)
+    exact = [v for n, v in candidates.items() if _key_tokens(n) == target]
+    if len(exact) == 1:
+        return exact[0]
+    if exact:
+        return None
+    subset = [v for n, v in candidates.items() if _key_tokens(n) <= target]
+    return subset[0] if len(subset) == 1 else None
+
+
+# Free plan: 500 credits/month; every /odds call costs len(markets) × len(regions).
+MONTHLY_CREDITS = 500
+REGIONS = "eu,uk"
+DEFAULT_MARKETS = ("h2h", "totals")
+CREDITS_PER_CALL = len(REGIONS.split(",")) * len(DEFAULT_MARKETS)
+
+
 class OddsAPIProvider(BaseHTTPProvider, OddsProvider):
     name = "oddsapi"
     base_url = "https://api.the-odds-api.com/v4"
@@ -110,7 +157,16 @@ class OddsAPIProvider(BaseHTTPProvider, OddsProvider):
     def __init__(
         self, api_key: str | None, redis: Redis, *, client: httpx.AsyncClient | None = None
     ) -> None:
-        bucket = TokenBucket(redis, self.name, capacity=5, refill_per_sec=500 / (30 * 86400))
+        # Budget in calls, not credits: burst of one sweep over six leagues, and the rest of
+        # the monthly allowance spread evenly so the quota cannot run out mid-month.
+        calls_per_month = MONTHLY_CREDITS // CREDITS_PER_CALL
+        burst = 6
+        bucket = TokenBucket(
+            redis,
+            self.name,
+            capacity=burst,
+            refill_per_sec=(calls_per_month - burst) / (30 * 86400),
+        )
         super().__init__(api_key, redis, client=client, bucket=bucket)
 
     def _auth_params(self) -> dict[str, str]:
@@ -122,12 +178,12 @@ class OddsAPIProvider(BaseHTTPProvider, OddsProvider):
         return [e.model_dump() for e in await self.get_events(sport_key, markets)]
 
     async def get_events(self, sport_key: str, markets: list[str] | None = None) -> list[OddsEvent]:
-        mk = ",".join(markets or ["h2h", "totals"])
+        mk = ",".join(markets or DEFAULT_MARKETS)
 
         async def fetch() -> _Events:
             p = await self._get_json(
                 f"/sports/{sport_key}/odds",
-                {"regions": "eu,uk", "markets": mk, "oddsFormat": "decimal"},
+                {"regions": REGIONS, "markets": mk, "oddsFormat": "decimal"},
             )
             if not isinstance(p, list):
                 return _Events([])

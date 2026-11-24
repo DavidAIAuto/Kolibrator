@@ -16,7 +16,7 @@ from app.db.models import Instrument
 from app.db.repositories import market as mrepo
 from app.db.repositories import sports as srepo
 from app.providers.base import ProviderError, classify_bar_freshness
-from app.providers.oddsapi import match_event
+from app.providers.oddsapi import OddsEvent, match_event, match_team
 from app.schemas.prediction import FreshnessStatus
 from app.services import providers as P
 
@@ -155,6 +155,49 @@ async def sync_league(
     return {"fixtures": n_fx, "stats": n_st}
 
 
+async def _fixtures_from_odds(
+    session: AsyncSession, league: Instrument, events: list[OddsEvent], now: datetime
+) -> int:
+    """Store upcoming matches that only The Odds API knows about.
+
+    Fallback for API-Football plans without current-season access. Team names are mapped
+    onto existing (rated) teams with `match_team`; unknown teams get an unrated placeholder,
+    on which the engine abstains. Matches already stored from API-Football are left alone.
+    """
+    teams = await srepo.league_teams(session, league.id)
+    upserted = 0
+    for ev in events:
+        if ev.commence_time <= now:
+            continue
+        ids = []
+        for name in (ev.home_team, ev.away_team):
+            tid = match_team(name, teams)
+            if tid is None:
+                tid = await srepo.ensure_odds_team(session, league.symbol, name)
+                log.info("odds_team_unmatched", league=league.symbol, team=name)
+            ids.append(tid)
+        home_id, away_id = ids
+        known = await srepo.fixture_by_odds_event(session, ev.event_id)
+        if known is None and await srepo.find_fixture(
+            session, league.id, home_id, away_id, ev.commence_time
+        ):
+            continue  # same match already stored from API-Football
+        await srepo.upsert_fixture(
+            session,
+            {
+                "league_id": league.id,
+                "season": str(current_season(ev.commence_time.date())),
+                "home_team_id": home_id,
+                "away_team_id": away_id,
+                "kickoff_at": ev.commence_time,
+                "status": "SCHEDULED",
+                "metadata_json": {"odds_event_id": ev.event_id, "source": "oddsapi"},
+            },
+        )
+        upserted += 1
+    return upserted
+
+
 async def sync_league_odds(session: AsyncSession, league: Instrument) -> int:
     sport_key = await mrepo.external_id(session, league.id, "oddsapi")
     if not sport_key:
@@ -165,17 +208,23 @@ async def sync_league_odds(session: AsyncSession, league: Instrument) -> int:
         log.info("odds_sync_failed", league=league.symbol, reason=str(exc))
         return 0
     now = datetime.now(UTC)
+    n_fx = await _fixtures_from_odds(session, league, events, now)
+    by_id = {ev.event_id: ev for ev in events}
     upcoming = await srepo.upcoming_fixtures(session, now, now + timedelta(days=10), [league.id])
     rows: list[dict[str, Any]] = []
     for item in upcoming:
         fx = item["fixture"]
-        ev = match_event(events, item["home"], item["away"], fx.kickoff_at)
+        ev = by_id.get(str(fx.metadata_json.get("odds_event_id", ""))) or match_event(
+            events, item["home"], item["away"], fx.kickoff_at
+        )
         if ev is None:
             continue
         closing = fx.kickoff_at - now <= timedelta(minutes=5)
+        # captured_at is the bookmaker's own update time, not ours: a cached replay of old
+        # odds then dedupes on the primary key instead of being re-stamped as fresh.
         rows += [
             {
-                "captured_at": now,
+                "captured_at": ln.last_update,
                 "fixture_id": fx.id,
                 "bookmaker": ln.bookmaker,
                 "market_type": ln.market_type,
@@ -188,4 +237,5 @@ async def sync_league_odds(session: AsyncSession, league: Instrument) -> int:
         ]
     n = await srepo.insert_odds(session, rows)
     await session.commit()
+    log.info("odds_sync", league=league.symbol, fixtures_upserted=n_fx, odds_rows=n)
     return n

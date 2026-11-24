@@ -15,6 +15,7 @@ from app.providers.base import (
     classify_bar_freshness,
 )
 from app.providers.fmp import FMPProvider, merge_statements
+from app.providers.oddsapi import match_team
 from app.providers.twelvedata import TwelveDataProvider
 from app.schemas.prediction import FreshnessStatus
 
@@ -219,3 +220,59 @@ async def test_fmp_get_financials_end_to_end(redis: FakeAsyncRedis) -> None:
     fmp = FMPProvider("k", redis, client=mock_client(handler))
     rows = await fmp.get_financials("AAPL")
     assert len(rows) == 2 and all(r.filing_date for r in rows)
+
+
+# ------------------------------------------------------------------ Odds API team mapping
+_DB_TEAMS = [
+    # API-Football display names, as stored (subset of the 2024 top-five leagues).
+    "Brighton", "Tottenham", "Newcastle", "Ipswich", "Manchester City", "Manchester United",
+    "Bayern München", "1899 Hoffenheim", "FC Augsburg", "SV Elversberg", "VfB Stuttgart",
+    "Borussia Dortmund", "Borussia Mönchengladbach", "Athletic Club", "Osasuna", "Alaves",
+    "Atletico Madrid", "Real Madrid", "Real Betis", "AC Milan", "Inter", "Atalanta", "AS Roma",
+    "Paris Saint Germain", "Lens", "Monaco", "Stade Brestois 29", "Le Havre",
+]
+
+
+@pytest.mark.parametrize(
+    ("odds_name", "expected"),
+    [
+        ("Brighton and Hove Albion", "Brighton"),
+        ("Tottenham Hotspur", "Tottenham"),
+        ("Newcastle United", "Newcastle"),
+        ("Ipswich Town", "Ipswich"),
+        ("Manchester City", "Manchester City"),
+        ("Manchester United", "Manchester United"),
+        ("Bayern Munich", "Bayern München"),
+        ("TSG Hoffenheim", "1899 Hoffenheim"),
+        ("Augsburg", "FC Augsburg"),
+        ("Elversberg", "SV Elversberg"),
+        ("VfB Stuttgart", "VfB Stuttgart"),
+        ("Borussia Monchengladbach", "Borussia Mönchengladbach"),
+        ("Athletic Bilbao", "Athletic Club"),
+        ("CA Osasuna", "Osasuna"),
+        ("Alavés", "Alaves"),
+        ("Atlético Madrid", "Atletico Madrid"),
+        ("AC Milan", "AC Milan"),
+        ("Inter Milan", "Inter"),
+        ("Atalanta BC", "Atalanta"),
+        ("RC Lens", "Lens"),
+        ("AS Monaco", "Monaco"),
+        ("Brest", "Stade Brestois 29"),
+        ("Paris Saint Germain", "Paris Saint Germain"),
+        # Clubs absent from the rated set must stay unmatched, never borrow a rating.
+        ("Paris FC", None),
+        ("Le Mans FC", None),
+        ("Leeds United", None),
+        ("Hull City", None),
+        ("Real Racing Club de Santander", None),
+        ("1. FC Köln", None),
+    ],
+)
+def test_match_team(odds_name: str, expected: str | None) -> None:
+    candidates = {n: n for n in _DB_TEAMS}
+    assert match_team(odds_name, candidates) == expected
+
+
+def test_match_team_refuses_ambiguous_subset() -> None:
+    # Not an alias, and its tokens contain both "inter" and "milan": refuse to guess.
+    assert match_team("Milan Inter", {"Inter": 1, "AC Milan": 2}) is None

@@ -198,6 +198,9 @@ async def analyze_stock(
 async def _absences(
     fx: SportsFixture, home_af: int, away_af: int
 ) -> tuple[list[Absence] | None, list[Absence] | None, bool]:
+    if "af_fixture_id" not in fx.metadata_json:
+        # Fixture known only from The Odds API: no injury/lineup source to query.
+        return None, None, fx.lineup_confirmed
     try:
         info = await P.apifootball().get_injuries_lineups(str(fx.metadata_json["af_fixture_id"]))
         season = int(fx.season)
