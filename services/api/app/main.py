@@ -1,7 +1,7 @@
-from collections.abc import AsyncIterator
+from collections.abc import AsyncIterator, Awaitable, Callable
 from contextlib import asynccontextmanager
 
-from fastapi import FastAPI
+from fastapi import FastAPI, Request, Response
 from fastapi.middleware.cors import CORSMiddleware
 
 from app.api.v1.router import api_router
@@ -22,7 +22,37 @@ async def lifespan(_: FastAPI) -> AsyncIterator[None]:
     await engine.dispose()
 
 
-app = FastAPI(title="KOLIBRATOR API", version="0.1.0", lifespan=lifespan)
+app = FastAPI(
+    title="KOLIBRATOR API",
+    version="0.1.0",
+    lifespan=lifespan,
+    # Interactive docs only where developers need them; the schema is still generated for
+    # `make types` via app.openapi().
+    docs_url="/docs" if settings.environment in ("development", "test") else None,
+    redoc_url=None,
+    openapi_url="/openapi.json" if settings.environment in ("development", "test") else None,
+)
+
+SECURITY_HEADERS = {
+    "X-Content-Type-Options": "nosniff",
+    "X-Frame-Options": "DENY",
+    "Referrer-Policy": "no-referrer",
+    "Cross-Origin-Resource-Policy": "same-site",
+    "Permissions-Policy": "camera=(), microphone=(), geolocation=()",
+}
+
+
+@app.middleware("http")
+async def security_headers(
+    request: Request, call_next: Callable[[Request], Awaitable[Response]]
+) -> Response:
+    response = await call_next(request)
+    for k, v in SECURITY_HEADERS.items():
+        response.headers.setdefault(k, v)
+    if settings.environment in ("staging", "production"):
+        response.headers.setdefault("Strict-Transport-Security", "max-age=31536000")
+    return response
+
 
 app.add_middleware(
     CORSMiddleware,

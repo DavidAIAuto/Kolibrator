@@ -77,33 +77,57 @@ class SelectionValue:
     is_value: bool
 
 
+# Aggregate columns (best price per selection across books) are not a coherent book: their
+# overround is near zero or negative, so they must never be devigged as a reference.
+SYNTHETIC_BOOKS = frozenset({"market_max"})
+CONSENSUS_BOOK = "market_avg"
+
+
+def _books(quotes: Sequence[OddsQuote], sels: Sequence[str]) -> dict[str, dict[str, float]]:
+    books: dict[str, dict[str, float]] = {}
+    for q in quotes:
+        if q.selection in sels and q.decimal_odds > 1.0:
+            books.setdefault(q.bookmaker, {})[q.selection] = q.decimal_odds
+    return books
+
+
+def fair_probabilities(
+    quotes: Sequence[OddsQuote], sels: Sequence[str], reference_bookmaker: str | None = None
+) -> tuple[dict[str, float] | None, str | None, dict[str, float]]:
+    """Power-devigged probabilities from one complete, real book.
+
+    Preference: `reference_bookmaker` (a sharp book), then the market-average consensus,
+    then the complete real book with the lowest overround. Returns (fair, book, overrounds).
+    """
+    complete = {
+        b: o
+        for b, o in _books(quotes, sels).items()
+        if b not in SYNTHETIC_BOOKS and all(s in o for s in sels)
+    }
+    overrounds = {b: overround([o[s] for s in sels]) for b, o in complete.items()}
+    if not complete:
+        return None, None, overrounds
+    for pref in (reference_bookmaker, CONSENSUS_BOOK):
+        if pref in complete:
+            ref = pref
+            break
+    else:
+        ref = min(overrounds, key=lambda b: overrounds[b])
+    fair = dict(zip(sels, devig_power([complete[ref][s] for s in sels]), strict=True))
+    return fair, ref, overrounds
+
+
 def market_value_table(
     model_probs: Mapping[str, float],
     quotes: Sequence[OddsQuote],
     data_quality: float,
     reference_bookmaker: str | None = None,
 ) -> tuple[list[SelectionValue], dict[str, float] | None, dict[str, float]]:
-    """Per-selection EV vs best available odds.
-
-    Fair market probabilities come from power-devigging one complete book: the
-    `reference_bookmaker` if it quotes every selection (e.g. a sharp book), else the
-    complete book with the lowest overround. Returns (rows, fair_probs, overrounds).
-    """
+    """Per-selection EV vs the best available odds (any book, incl. best-price aggregates);
+    fair market probabilities from `fair_probabilities`. Returns (rows, fair, overrounds)."""
     sels = list(model_probs)
-    books: dict[str, dict[str, float]] = {}
-    for q in quotes:
-        if q.selection in model_probs:
-            books.setdefault(q.bookmaker, {})[q.selection] = q.decimal_odds
-    complete = {b: o for b, o in books.items() if all(s in o for s in sels)}
-    overrounds = {b: overround([o[s] for s in sels]) for b, o in complete.items()}
-    fair: dict[str, float] | None = None
-    if complete:
-        ref = (
-            reference_bookmaker
-            if reference_bookmaker in complete
-            else min(overrounds, key=lambda b: overrounds[b])
-        )
-        fair = dict(zip(sels, devig_power([complete[ref][s] for s in sels]), strict=True))
+    books = _books(quotes, sels)
+    fair, _, overrounds = fair_probabilities(quotes, sels, reference_bookmaker)
 
     rows: list[SelectionValue] = []
     for s in sels:

@@ -8,6 +8,7 @@ from app.core.config import get_settings
 from app.core.redis import get_redis
 from app.providers.apifootball import APIFootballProvider
 from app.providers.fmp import FMPProvider
+from app.providers.footballdata import FootballDataClient
 from app.providers.oddsapi import OddsAPIProvider
 from app.providers.twelvedata import TwelveDataProvider
 
@@ -34,3 +35,8 @@ def apifootball() -> APIFootballProvider:
 @lru_cache
 def oddsapi() -> OddsAPIProvider:
     return OddsAPIProvider(_key(get_settings().odds_api_key), get_redis())
+
+
+@lru_cache
+def footballdata() -> FootballDataClient:
+    return FootballDataClient(get_redis())

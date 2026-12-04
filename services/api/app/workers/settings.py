@@ -1,5 +1,10 @@
-"""ARQ worker: scheduled data sync (§10). Grading, alerts and paper-order jobs arrive in
-Phases 3-5."""
+"""ARQ worker: scheduled data sync and daily sports rating refit.
+
+Budgets (free plans): Twelve Data 8 req/min & 800/day, The Odds API 500 credits/month
+(its /events listing is free), football-data.co.uk is free CSV. Market syncs therefore
+cover only the core universe (app/services/universe.py); any other instrument's data is
+fetched when it is analysed.
+"""
 
 from datetime import UTC, datetime
 from typing import Any, ClassVar
@@ -11,43 +16,82 @@ from app.core.config import get_settings
 from app.core.logging import configure_logging, get_logger
 from app.db.repositories import market as mrepo
 from app.db.session import SessionLocal
+from app.engines.sports.training import fit_and_register
 from app.services import data_sync as ds
+from app.services import universe
 
 log = get_logger(__name__)
 
-# Core universe kept warm. Free Twelve Data plans allow 8 req/min: the token bucket
-# throttles, and anything not fetched this run is picked up next run.
 FX_TIMEFRAMES = ("1h", "4h", "1d")
-STOCK_TIMEFRAMES = ("1d",)
+# Daily budget (Twelve Data free plan: 800/day): one FX fetch per 5-minute run = 288/day,
+# plus ~60 for the core stocks after the US close, leaving ~450/day for on-demand analyses
+# (which always fetch fresh bars themselves). The slice rotates through every core pair and
+# timeframe, so each is refreshed roughly every five hours.
+FX_PER_RUN = 1
 
 
 async def sync_market_data(ctx: dict[str, Any]) -> dict[str, int]:
     done = 0
+    now = datetime.now(UTC)
     async with SessionLocal() as s:
-        for inst in await mrepo.list_instruments(s, "FOREX"):
-            if inst.asset_class_tier != "MAJOR":
-                continue
-            for tf in FX_TIMEFRAMES:
+        fx = await universe.core_instruments(s, "FOREX")
+        combos = [(i, tf) for i in fx for tf in FX_TIMEFRAMES]
+        if combos:
+            slot = int(now.timestamp() // 300)  # one slot per 5-minute run
+            for k in range(FX_PER_RUN):
+                inst, tf = combos[(slot * FX_PER_RUN + k) % len(combos)]
                 b = await ds.fetch_bars(s, inst, tf, limit=300)
                 done += b.source == "twelvedata"
-        now = datetime.now(UTC)
-        if now.weekday() < 5 and 13 <= now.hour <= 22:  # US session (UTC), incl. post-close
-            for inst in await mrepo.list_instruments(s, "STOCK"):
+        if now.weekday() < 5 and now.hour == 21 and now.minute < 30:  # after the US close
+            for inst in await universe.core_instruments(s, "STOCK"):
                 b = await ds.fetch_bars(s, inst, "1d", limit=300)
                 done += b.source == "twelvedata"
     log.info("sync_market_data", fetched=done)
     return {"fetched": done}
 
 
-async def sync_sports_fixtures_and_odds(ctx: dict[str, Any]) -> dict[str, int]:
-    fixtures = odds = 0
-    season = ds.current_season(datetime.now(UTC).date())
+async def sync_football(ctx: dict[str, Any]) -> dict[str, int]:
+    """Results, fixtures and odds from football-data.co.uk, plus free Odds API fixture
+    listings for matches beyond football-data's few-day window."""
+    totals = {"results": 0, "fixtures": 0, "odds_rows": 0, "listed": 0}
     async with SessionLocal() as s:
         for lg in await mrepo.list_instruments(s, "SPORTS_LEAGUE"):
-            fixtures += (await ds.sync_league(s, lg, [season]))["fixtures"]
-            odds += await ds.sync_league_odds(s, lg)
-    log.info("sync_sports", fixtures=fixtures, odds=odds)
-    return {"fixtures": fixtures, "odds_rows": odds}
+            fd = await ds.sync_footballdata(s, lg)
+            ev = await ds.sync_league_odds(s, lg)
+            for k in ("results", "fixtures", "odds_rows"):
+                totals[k] += fd.get(k, 0)
+            totals["listed"] += ev.get("fixtures", 0)
+    log.info("sync_football", **totals)
+    return totals
+
+
+async def sync_football_odds(ctx: dict[str, Any]) -> dict[str, int]:
+    """Spend Odds API credits where they matter most. Cups (UCL, UEL, ...) come first: they
+    have no ratings, so without odds they cannot be forecast at all. Domestic leagues get
+    free odds from football-data.co.uk a few days ahead, so they come after, by priority.
+    The provider's monthly budget limiter stops the run once today's allowance is used."""
+    rows = 0
+    async with SessionLocal() as s:
+
+        def rank(lg: Any) -> tuple[int, int]:
+            meta = lg.metadata_json or {}
+            return (0 if meta.get("family") == "oddsapi" else 1, int(meta.get("odds_priority", 3)))
+
+        for lg in sorted(await mrepo.list_instruments(s, "SPORTS_LEAGUE"), key=rank):
+            if rank(lg)[1] > 2:
+                continue
+            rows += (await ds.sync_league_odds(s, lg, with_odds=True)).get("odds_rows", 0)
+    log.info("sync_football_odds", odds_rows=rows)
+    return {"odds_rows": rows}
+
+
+async def refit_football_ratings(ctx: dict[str, Any]) -> dict[str, Any]:
+    async with SessionLocal() as s:
+        version = datetime.now(UTC).strftime("%Y%m%d%H%M%S")
+        validation = await fit_and_register(
+            s, weeks=4, activate=True, version=version, log=lambda m: log.info("refit", msg=m)
+        )
+    return {"version": version, "validated": bool(validation)}
 
 
 async def startup(ctx: dict[str, Any]) -> None:
@@ -61,10 +105,18 @@ async def shutdown(ctx: dict[str, Any]) -> None:
 
 class WorkerSettings:
     redis_settings = RedisSettings.from_dsn(get_settings().redis_url)
-    functions: ClassVar[list[Any]] = [sync_market_data, sync_sports_fixtures_and_odds]
+    functions: ClassVar[list[Any]] = [
+        sync_market_data,
+        sync_football,
+        sync_football_odds,
+        refit_football_ratings,
+    ]
     cron_jobs: ClassVar[list[Any]] = [
         cron(sync_market_data, minute=set(range(0, 60, 5)), run_at_startup=False),
-        cron(sync_sports_fixtures_and_odds, minute={0, 30}, run_at_startup=False),
+        cron(sync_football, hour=set(range(0, 24, 3)), minute={10}, run_at_startup=True),
+        cron(sync_football_odds, hour={7}, minute={30}, run_at_startup=False),
+        cron(refit_football_ratings, hour={5}, minute={0}, run_at_startup=False),
     ]
     on_startup = startup
     on_shutdown = shutdown
+    job_timeout = 1800  # the refit and a first full football sync can take minutes

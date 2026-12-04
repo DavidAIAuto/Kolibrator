@@ -11,9 +11,9 @@ import type { PredictionListItem, ProviderStatus } from "@/lib/api-types";
 import { cn } from "@/lib/utils";
 
 const DOMAINS: { title: string; key: string; icon: LucideIcon; providers: string[]; scope: string }[] = [
-  { title: "Forex", key: "FOREX", icon: CandlestickChart, providers: ["twelvedata", "oanda"], scope: "15m to 1w · majors, minors, exotics" },
-  { title: "Stocks", key: "STOCK", icon: LineChart, providers: ["twelvedata", "fmp"], scope: "1d / 1w / 1m · technical + fundamental" },
-  { title: "Sports", key: "SPORTS", icon: Trophy, providers: ["apifootball", "oddsapi"], scope: "Pre-match · 6 football competitions" },
+  { title: "Forex", key: "FOREX", icon: CandlestickChart, providers: ["twelvedata"], scope: "15m to 1w · ~290 majors, minors and exotics" },
+  { title: "Stocks", key: "STOCK", icon: LineChart, providers: ["twelvedata", "fmp"], scope: "1d / 1w / 1m · every NASDAQ & NYSE stock and US ETF" },
+  { title: "Sports", key: "SPORTS", icon: Trophy, providers: ["footballdata", "oddsapi"], scope: "Pre-match · 40+ football leagues and cups" },
 ];
 
 function providerState(p: ProviderStatus): string {

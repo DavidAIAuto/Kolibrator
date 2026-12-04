@@ -24,6 +24,7 @@ from app.db.models import (
     SportsFixture,
 )
 from app.db.repositories import market as mrepo
+from app.db.repositories import predictions as prepo
 
 
 class GetPredictionEvidence(BaseModel):
@@ -127,14 +128,18 @@ def _summary(p: Prediction) -> dict[str, Any]:
     }
 
 
-async def get_prediction_evidence(s: AsyncSession, a: GetPredictionEvidence) -> dict[str, Any]:
-    p = await s.get(Prediction, a.prediction_id)
+async def get_prediction_evidence(
+    s: AsyncSession, a: GetPredictionEvidence, user_id: uuid.UUID
+) -> dict[str, Any]:
+    p = await prepo.get_prediction(s, a.prediction_id, user_id)
     if p is None:
         return {"error": "prediction not found"}
     return {**_summary(p), "evidence_pack": p.evidence_pack_json}
 
 
-async def get_model_performance(s: AsyncSession, a: GetModelPerformance) -> dict[str, Any]:
+async def get_model_performance(
+    s: AsyncSession, a: GetModelPerformance, _user_id: uuid.UUID
+) -> dict[str, Any]:
     prefix = {"FOREX": "fx_lgbm_", "STOCK": "stk_lgbm_", "SPORTS": "dixon_coles"}[a.domain]
     name = prefix + a.horizon if a.domain != "SPORTS" else prefix
     m = (
@@ -174,7 +179,9 @@ async def get_model_performance(s: AsyncSession, a: GetModelPerformance) -> dict
     }
 
 
-async def get_upcoming_catalysts(s: AsyncSession, a: GetUpcomingCatalysts) -> list[dict[str, Any]]:
+async def get_upcoming_catalysts(
+    s: AsyncSession, a: GetUpcomingCatalysts, _user_id: uuid.UUID
+) -> list[dict[str, Any]]:
     inst = await s.get(Instrument, a.instrument_id)
     now = datetime.now(UTC)
     end = now + timedelta(hours=a.hours_ahead)
@@ -202,7 +209,9 @@ async def get_upcoming_catalysts(s: AsyncSession, a: GetUpcomingCatalysts) -> li
     return []
 
 
-async def search_recent_news(s: AsyncSession, a: SearchRecentNews) -> dict[str, Any]:
+async def search_recent_news(
+    s: AsyncSession, a: SearchRecentNews, _user_id: uuid.UUID
+) -> dict[str, Any]:
     since = datetime.now(UTC) - timedelta(days=14)
     base = select(NewsDocument).where(
         NewsDocument.instrument_id == a.instrument_id, NewsDocument.published_at >= since
@@ -242,16 +251,24 @@ async def search_recent_news(s: AsyncSession, a: SearchRecentNews) -> dict[str, 
     }
 
 
-async def compare_predictions(s: AsyncSession, a: ComparePredictions) -> list[dict[str, Any]]:
+async def compare_predictions(
+    s: AsyncSession, a: ComparePredictions, user_id: uuid.UUID
+) -> list[dict[str, Any]]:
     rows = (
-        (await s.execute(select(Prediction).where(Prediction.id.in_(a.prediction_ids))))
+        (
+            await s.execute(
+                select(Prediction).where(
+                    Prediction.id.in_(a.prediction_ids), prepo.visible_to(user_id)
+                )
+            )
+        )
         .scalars()
         .all()
     )
     return [_summary(p) for p in rows]
 
 
-Handler = Callable[[AsyncSession, Any], Awaitable[Any]]
+Handler = Callable[[AsyncSession, Any, uuid.UUID], Awaitable[Any]]
 _HANDLERS: dict[str, tuple[type[BaseModel], Handler]] = {
     "get_prediction_evidence": (GetPredictionEvidence, get_prediction_evidence),
     "get_model_performance": (GetModelPerformance, get_model_performance),
@@ -261,8 +278,10 @@ _HANDLERS: dict[str, tuple[type[BaseModel], Handler]] = {
 }
 
 
-async def execute_tool(session: AsyncSession, name: str, raw_input: Any) -> tuple[str, bool]:
-    """Returns (JSON result text, is_error)."""
+async def execute_tool(
+    session: AsyncSession, name: str, raw_input: Any, *, user_id: uuid.UUID
+) -> tuple[str, bool]:
+    """Returns (JSON result text, is_error). Tools only see predictions `user_id` may see."""
     if name not in _HANDLERS:
         return json.dumps({"error": f"unknown tool {name}"}), True
     model, fn = _HANDLERS[name]
@@ -272,5 +291,5 @@ async def execute_tool(session: AsyncSession, name: str, raw_input: Any) -> tupl
         return json.dumps(
             {"error": "INVALID_INPUT", "detail": exc.errors(include_url=False)}, default=str
         ), True
-    result = await fn(session, args)
+    result = await fn(session, args, user_id)
     return json.dumps(result, default=str), False

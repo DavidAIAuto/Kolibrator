@@ -69,7 +69,7 @@ def test_confidence_mapping_and_penalty() -> None:
         ({"data_quality": 0.6}, True, "Data quality"),
         ({"imminent_binary_event": "USD CPI"}, True, "within 2h"),
         ({"imminent_binary_event": "USD CPI", "horizon": "4h"}, False, None),
-        ({"separation_ok": False}, True, "separation"),
+        ({"separation_ok": False}, False, None),  # weak signal → low-confidence lean
         ({"extra_block": "no model"}, True, "no model"),
         ({}, False, None),
     ],
@@ -84,6 +84,22 @@ def test_abstention_rules(kwargs: dict[str, object], abstain: bool, fragment: st
     assert d.abstained is abstain
     if fragment:
         assert fragment in (d.reason or "")
+
+
+def test_weak_signal_is_issued_as_low_confidence_lean() -> None:
+    from app.engines.common.abstention import (
+        Confidence,
+        weak_signal_confidence,
+        weak_signal_note,
+    )
+
+    d = evaluate_abstention(
+        data_quality=0.9, horizon="1d", probs={"UP": 0.52, "DOWN": 0.48}, separation_ok=False
+    )
+    assert not d.abstained and d.weak_signal
+    capped = weak_signal_confidence(Confidence(80.0, ConfidenceLabel.HIGH, {}))
+    assert capped.label == ConfidenceLabel.LOW and capped.score <= 39.0
+    assert "slight lean" in weak_signal_note({"UP": 0.52, "DOWN": 0.48})
 
 
 def test_fx_separation_threshold() -> None:
@@ -413,3 +429,12 @@ def test_stock_with_no_data_abstains_unavailable() -> None:
     r.evidence_pack()
     assert r.abstention.abstained and r.probabilities == {}
     assert {"fundamentals", "earnings_calendar"} <= set(r.missing_fields)
+
+
+def test_confidence_reflects_track_record() -> None:
+    from app.engines.common.abstention import beats_baseline
+
+    assert beats_baseline({"brier": 0.49, "base_rate_brier": 0.55})
+    assert not beats_baseline({"brier": 0.50, "base_rate_brier": 0.4997})  # no edge
+    assert not beats_baseline({})  # unproven counts as no edge
+    assert not beats_baseline(None)

@@ -223,56 +223,143 @@ async def test_fmp_get_financials_end_to_end(redis: FakeAsyncRedis) -> None:
 
 
 # ------------------------------------------------------------------ Odds API team mapping
-_DB_TEAMS = [
-    # API-Football display names, as stored (subset of the 2024 top-five leagues).
-    "Brighton", "Tottenham", "Newcastle", "Ipswich", "Manchester City", "Manchester United",
-    "Bayern München", "1899 Hoffenheim", "FC Augsburg", "SV Elversberg", "VfB Stuttgart",
-    "Borussia Dortmund", "Borussia Mönchengladbach", "Athletic Club", "Osasuna", "Alaves",
-    "Atletico Madrid", "Real Madrid", "Real Betis", "AC Milan", "Inter", "Atalanta", "AS Roma",
-    "Paris Saint Germain", "Lens", "Monaco", "Stade Brestois 29", "Le Havre",
-]
+# football-data.co.uk display names (the rated teams), England + a few others.
+_FD_TEAMS = [
+    "Man City", "Man United", "Newcastle", "Nott'm Forest", "Brighton", "Tottenham", "West Ham",
+    "West Brom", "Wolves", "Sheffield United", "Sheffield Weds", "Bristol City", "Bristol Rvs",
+    "Preston", "Northampton", "QPR", "Leeds", "Cardiff", "Swansea", "Norwich",
+]  # fmt: skip
 
 
 @pytest.mark.parametrize(
     ("odds_name", "expected"),
     [
+        ("Manchester City", "Man City"),
+        ("Manchester United", "Man United"),
+        ("Newcastle United", "Newcastle"),
+        ("Nottingham Forest", "Nott'm Forest"),
         ("Brighton and Hove Albion", "Brighton"),
         ("Tottenham Hotspur", "Tottenham"),
-        ("Newcastle United", "Newcastle"),
-        ("Ipswich Town", "Ipswich"),
-        ("Manchester City", "Manchester City"),
-        ("Manchester United", "Manchester United"),
-        ("Bayern Munich", "Bayern München"),
-        ("TSG Hoffenheim", "1899 Hoffenheim"),
-        ("Augsburg", "FC Augsburg"),
-        ("Elversberg", "SV Elversberg"),
-        ("VfB Stuttgart", "VfB Stuttgart"),
-        ("Borussia Monchengladbach", "Borussia Mönchengladbach"),
-        ("Athletic Bilbao", "Athletic Club"),
-        ("CA Osasuna", "Osasuna"),
-        ("Alavés", "Alaves"),
-        ("Atlético Madrid", "Atletico Madrid"),
-        ("AC Milan", "AC Milan"),
-        ("Inter Milan", "Inter"),
-        ("Atalanta BC", "Atalanta"),
-        ("RC Lens", "Lens"),
-        ("AS Monaco", "Monaco"),
-        ("Brest", "Stade Brestois 29"),
-        ("Paris Saint Germain", "Paris Saint Germain"),
-        # Clubs absent from the rated set must stay unmatched, never borrow a rating.
-        ("Paris FC", None),
-        ("Le Mans FC", None),
-        ("Leeds United", None),
+        ("Cardiff City", "Cardiff"),  # "City" must not pull it towards Man City
+        ("Norwich City", "Norwich"),
+        ("Leeds United", "Leeds"),
+        ("Queens Park Rangers", "QPR"),
+        # Same-city traps: the club-type word separates them.
+        ("Sheffield Wednesday", "Sheffield Weds"),
+        ("Sheffield United", "Sheffield United"),
+        ("Bristol Rovers", "Bristol Rvs"),
+        ("Bristol City", "Bristol City"),
+        ("West Ham United", "West Ham"),
+        ("West Bromwich Albion", "West Brom"),
+        ("Wolverhampton Wanderers", "Wolves"),
+        # "North" shares a stem with "Northampton" but is a different word.
+        ("Preston North End", "Preston"),
+        # Absent clubs stay unmatched instead of borrowing a rating.
         ("Hull City", None),
-        ("Real Racing Club de Santander", None),
-        ("1. FC Köln", None),
+        ("Coventry City", None),
+        ("Burnley", None),
     ],
 )
-def test_match_team(odds_name: str, expected: str | None) -> None:
-    candidates = {n: n for n in _DB_TEAMS}
-    assert match_team(odds_name, candidates) == expected
+def test_match_team_england(odds_name: str, expected: str | None) -> None:
+    assert match_team(odds_name, {n: n for n in _FD_TEAMS}) == expected
+
+
+def test_match_team_leftover_word_owned_by_another_club() -> None:
+    teams = {n: n for n in ("Independiente", "Ind. Rivadavia", "Racing Club")}
+    assert match_team("Independiente Rivadavia", teams) == "Ind. Rivadavia"
+    assert match_team("Independiente", teams) == "Independiente"
+    swiss = {n: n for n in ("Zurich", "Grasshoppers", "Basel")}
+    assert match_team("Grasshopper Zürich", swiss) == "Grasshoppers"
+    assert match_team("FC Zürich", swiss) == "Zurich"
+
+
+def test_match_team_aliases_apply_only_where_their_target_exists() -> None:
+    # "vitoria" is aliased to Portugal's Guimaraes, but Brazil has its own Vitoria.
+    assert match_team("Vitoria", {"Vitoria": 1, "Bahia": 2}) == 1
+    assert match_team("Vitória SC", {"Guimaraes": 1, "Porto": 2}) == 1
+
+
+def test_match_team_reserve_teams_and_special_letters() -> None:
+    assert match_team("Real Sociedad B", {"Sociedad": 1}) is None
+    assert match_team("Real Sociedad B", {"Sociedad": 1, "Sociedad B": 2}) == 2
+    assert match_team("Bodø/Glimt", {"Bodo/Glimt": 1, "Molde": 2}) == 1
+    assert match_team("Śląsk Wrocław", {"Slask Wroclaw": 1, "Legia": 2}) == 1
 
 
 def test_match_team_refuses_ambiguous_subset() -> None:
-    # Not an alias, and its tokens contain both "inter" and "milan": refuse to guess.
-    assert match_team("Milan Inter", {"Inter": 1, "AC Milan": 2}) is None
+    assert match_team("Milan Inter", {"Inter": 1, "Milan": 2}) is None
+
+
+# ------------------------------------------------------------------ football-data.co.uk
+_E0 = (
+    "\ufeffDiv,Date,Time,HomeTeam,AwayTeam,FTHG,FTAG,FTR,HTHG,HTAG,HxG,AxG,HS,AS,HST,AST,"
+    "HC,AC,HY,AY,HR,AR,PSCH,PSCD,PSCA,AvgCH,AvgCD,AvgCA,AvgC>2.5,AvgC<2.5\n"
+    "E0,21/08/2026,20:00,Arsenal,Coventry,3,0,H,2,0,1.88,0.2,20,4,6,1,8,2,1,1,0,0,"
+    "1.2,7.2,15,1.19,6.8,14.2,1.57,2.38\n"
+    "E0,05/12/2026,15:00,Chelsea,Leeds,,,,,,,,,,,,,,,,,,,,,,,,,\n"
+)
+_NEW = (
+    "Country,League,Season,Date,Time,Home,Away,HG,AG,Res,PSCH,PSCD,PSCA\n"
+    "Argentina,Liga Profesional ,2026,23/11/2026,20:00,Gimnasia L.P.,Newells Old Boys,"
+    "2,2,D,2.1,3.1,3.6\n"
+    "Argentina,Copa De La Liga Profesional,2026,20/11/2026,20:00,Boca Juniors,Tigre,1,0,H,1.5,4,6\n"
+)
+
+
+def test_footballdata_parses_results_stats_odds_and_uk_time() -> None:
+    from datetime import UTC, datetime
+
+    from app.providers.footballdata import parse_main
+
+    rows = parse_main(_E0, "E0")
+    done, upcoming = rows[0], rows[1]
+    # 20:00 UK in August is BST (UTC+1); 15:00 UK in December is GMT.
+    assert done.kickoff_at == datetime(2026, 8, 21, 19, 0, tzinfo=UTC)
+    assert upcoming.kickoff_at == datetime(2026, 12, 5, 15, 0, tzinfo=UTC)
+    assert done.finished and (done.home_goals, done.away_goals) == (3, 0)
+    assert not upcoming.finished and upcoming.odds == []
+    assert done.stats["home"]["xg"] == 1.88 and done.stats["away"]["xga"] == 1.88
+    books = {(o.bookmaker, o.selection) for o in done.odds}
+    assert ("pinnacle", "HOME") in books and ("market_avg", "OVER") in books
+
+
+def test_footballdata_extra_league_filters_competition_despite_trailing_spaces() -> None:
+    from app.providers.footballdata import LEAGUES_BY_CODE, parse_extra
+
+    rows = parse_extra(_NEW, LEAGUES_BY_CODE["ARG"])
+    assert [(r.home, r.away) for r in rows] == [("Gimnasia L.P.", "Newells Old Boys")]
+    assert rows[0].finished and len(rows[0].odds) == 3
+
+
+def test_footballdata_season_code_and_country_scoped_symbols() -> None:
+    from datetime import date
+
+    from app.providers.footballdata import season_code, team_symbol
+
+    assert season_code(date(2026, 11, 24)) == "2627"
+    assert season_code(date(2027, 5, 1)) == "2627"
+    assert season_code(date(2027, 7, 1)) == "2728"
+    assert team_symbol("Argentina", "Racing Club") != team_symbol("Spain", "Racing Club")
+
+
+async def test_footballdata_cache_roundtrip_with_decoded_redis() -> None:
+    """The app's Redis client decodes responses to str; the cache must accept that."""
+    import fakeredis
+
+    from app.providers.footballdata import FootballDataClient
+
+    redis = fakeredis.FakeAsyncRedis(decode_responses=True)
+    calls = 0
+
+    def handler(_: httpx.Request) -> httpx.Response:
+        nonlocal calls
+        calls += 1
+        return httpx.Response(
+            200, text=_E0, headers={"last-modified": "Tue, 24 Nov 2026 09:32:25 GMT"}
+        )
+
+    fd = FootballDataClient(redis, client=mock_client(handler))
+    first = await fd.fetch("/mmz4281/2627/E0.csv")
+    second = await fd.fetch("/mmz4281/2627/E0.csv")
+    assert first == second and calls == 1
+    assert first[1].isoformat() == "2026-11-24T09:32:25+00:00"

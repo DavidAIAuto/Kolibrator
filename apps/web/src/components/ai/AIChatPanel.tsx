@@ -29,8 +29,14 @@ export function AIChatPanel({ predictionId, className }: { predictionId?: string
   const abort = useRef<AbortController | null>(null);
   const bottom = useRef<HTMLDivElement>(null);
 
-  useEffect(() => bottom.current?.scrollIntoView({ behavior: "smooth" }), [msgs]);
-  useEffect(() => setMsgs([]), [predictionId]);
+  // Block bodies: effects must return nothing or a cleanup function, and recent Chrome
+  // versions return a Promise from scrollIntoView (React then throws "destroy is not a function").
+  useEffect(() => {
+    bottom.current?.scrollIntoView({ behavior: "smooth" });
+  }, [msgs]);
+  useEffect(() => {
+    setMsgs([]);
+  }, [predictionId]);
 
   async function send(text: string) {
     if (!text.trim() || busy) return;

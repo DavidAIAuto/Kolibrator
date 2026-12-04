@@ -41,7 +41,15 @@ class InMemoryUserRepo:
 
 
 @pytest.fixture
-async def client() -> AsyncIterator[AsyncClient]:
+async def client(monkeypatch: pytest.MonkeyPatch) -> AsyncIterator[AsyncClient]:
+    from fakeredis import FakeAsyncRedis
+
+    from app.api.v1 import auth as auth_routes
+    from app.core import ratelimit
+
+    fake = FakeAsyncRedis(decode_responses=True)
+    monkeypatch.setattr(auth_routes, "get_redis", lambda: fake)
+    monkeypatch.setattr(ratelimit, "get_redis", lambda: fake)
     repo = InMemoryUserRepo()
     app.dependency_overrides[get_user_repo] = lambda: repo
     async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as c:
@@ -153,3 +161,61 @@ async def test_logout_clears_cookie(client: AsyncClient) -> None:
     r = await client.post("/api/v1/auth/logout")
     assert r.status_code == 204
     assert 'aq_refresh=""' in r.headers["set-cookie"] or "Max-Age=0" in r.headers["set-cookie"]
+
+
+# ---------------------------------------------------------------- abuse protection
+async def test_login_locks_after_repeated_failures(client: AsyncClient) -> None:
+    await client.post("/api/v1/auth/register", json=CREDS)
+    bad = {**CREDS, "password": "wrong-password-here"}
+    for _ in range(10):
+        assert (await client.post("/api/v1/auth/login", json=bad)).status_code == 401
+    r = await client.post("/api/v1/auth/login", json=bad)
+    assert r.status_code == 429 and r.json()["code"] == "rate_limited"
+    # Even the right password is refused while locked: guessing cannot continue.
+    assert (await client.post("/api/v1/auth/login", json=CREDS)).status_code == 429
+
+
+async def test_successful_login_resets_failure_count(client: AsyncClient) -> None:
+    await client.post("/api/v1/auth/register", json=CREDS)
+    bad = {**CREDS, "password": "wrong-password-here"}
+    for _ in range(9):
+        await client.post("/api/v1/auth/login", json=bad)
+    assert (await client.post("/api/v1/auth/login", json=CREDS)).status_code == 200
+    for _ in range(9):
+        assert (await client.post("/api/v1/auth/login", json=bad)).status_code == 401
+
+
+async def test_registration_is_rate_limited(client: AsyncClient) -> None:
+    for i in range(10):
+        body = {**CREDS, "email": f"user{i}@example.com"}
+        assert (await client.post("/api/v1/auth/register", json=body)).status_code == 201
+    r = await client.post("/api/v1/auth/register", json={**CREDS, "email": "x@example.com"})
+    assert r.status_code == 429
+
+
+async def test_refresh_token_is_single_use(client: AsyncClient) -> None:
+    await client.post("/api/v1/auth/register", json=CREDS)
+    await client.post("/api/v1/auth/login", json=CREDS)
+    stolen = client.cookies.get("aq_refresh")
+    assert (await client.post("/api/v1/auth/refresh")).status_code == 200  # rotates
+    client.cookies.set("aq_refresh", stolen, path="/api/v1/auth")  # replay the old one
+    assert (await client.post("/api/v1/auth/refresh")).status_code == 401
+
+
+async def test_logout_revokes_refresh_token(client: AsyncClient) -> None:
+    await client.post("/api/v1/auth/register", json=CREDS)
+    await client.post("/api/v1/auth/login", json=CREDS)
+    token = client.cookies.get("aq_refresh")
+    assert (await client.post("/api/v1/auth/logout")).status_code == 204
+    client.cookies.set("aq_refresh", token, path="/api/v1/auth")
+    assert (await client.post("/api/v1/auth/refresh")).status_code == 401
+
+
+async def test_refresh_with_malformed_subject_is_401_not_500(client: AsyncClient) -> None:
+    client.cookies.set("aq_refresh", create_token("not-a-uuid", "refresh"), path="/api/v1/auth")
+    assert (await client.post("/api/v1/auth/refresh")).status_code == 401
+
+
+async def test_register_rejects_unknown_timezone(client: AsyncClient) -> None:
+    r = await client.post("/api/v1/auth/register", json={**CREDS, "timezone": "Mars/Olympus"})
+    assert r.status_code == 422

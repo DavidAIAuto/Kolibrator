@@ -4,7 +4,7 @@ import uuid
 from collections.abc import Sequence
 from typing import Any
 
-from sqlalchemy import select
+from sqlalchemy import ColumnElement, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.db.models import Prediction
@@ -82,19 +82,35 @@ def to_response(p: Prediction) -> PredictionResponse:
     )
 
 
-async def get_prediction(session: AsyncSession, pid: uuid.UUID) -> Prediction | None:
-    return await session.get(Prediction, pid)
+def visible_to(user_id: uuid.UUID) -> ColumnElement[bool]:
+    """A user sees their own predictions plus system ones (no owner, e.g. worker-made)."""
+    return or_(Prediction.user_id == user_id, Prediction.user_id.is_(None))
+
+
+async def get_prediction(
+    session: AsyncSession, pid: uuid.UUID, user_id: uuid.UUID
+) -> Prediction | None:
+    return (
+        await session.execute(select(Prediction).where(Prediction.id == pid, visible_to(user_id)))
+    ).scalar_one_or_none()
 
 
 async def list_predictions(
     session: AsyncSession,
     *,
+    user_id: uuid.UUID,
     domain: str | None = None,
     limit: int = 50,
     offset: int = 0,
     include_abstained: bool = True,
 ) -> Sequence[Prediction]:
-    q = select(Prediction).order_by(Prediction.created_at.desc()).limit(limit).offset(offset)
+    q = (
+        select(Prediction)
+        .where(visible_to(user_id))
+        .order_by(Prediction.created_at.desc())
+        .limit(limit)
+        .offset(offset)
+    )
     if domain:
         q = q.where(Prediction.domain == domain)
     if not include_abstained:

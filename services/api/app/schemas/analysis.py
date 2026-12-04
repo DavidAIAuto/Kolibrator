@@ -59,6 +59,8 @@ class FixtureOut(BaseModel):
     id: uuid.UUID
     league: str
     league_name: str
+    league_country: str | None = None
+    league_priority: int = 3  # 1 = headline competition; lists sort on it
     home: str
     away: str
     kickoff_at: datetime

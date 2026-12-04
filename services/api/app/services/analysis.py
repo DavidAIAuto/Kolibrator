@@ -29,6 +29,9 @@ from app.services import data_sync as ds
 from app.services import providers as P
 
 FX_HORIZONS = ("15m", "1h", "4h", "1d", "1w")
+# An interactive analysis may wait this long per timeframe for the per-minute data limit
+# rather than run with missing context (4 FX timeframes fit in one 60-second window).
+INTERACTIVE_WAIT_S = 30.0
 STOCK_HORIZONS = ("1d", "1w", "1m")
 
 
@@ -93,7 +96,9 @@ async def analyze_forex(
     stamps: dict[str, datetime] = {}
     primary = FreshnessStatus.UNAVAILABLE
     for tf in MTF_CONTEXT[horizon]:
-        b = await ds.fetch_bars(session, inst, tf, limit=1500 if tf == horizon else 600)
+        b = await ds.fetch_bars(
+            session, inst, tf, limit=1500 if tf == horizon else 600, wait_s=INTERACTIVE_WAIT_S
+        )
         frames[tf] = b.frame
         if b.as_of:
             stamps[f"{b.source}:{tf}"] = b.as_of
@@ -134,9 +139,10 @@ async def analyze_forex(
 async def _peer_metrics(
     session: AsyncSession, exclude: uuid.UUID, as_of: datetime
 ) -> list[fd.FundamentalMetrics]:
+    # Only stocks with stored fundamentals can be peers; never scan the whole listing.
     peers = [
         i
-        for i in await mrepo.list_instruments(session, "STOCK")
+        for i in await mrepo.instruments_with_fundamentals(session)
         if i.id != exclude and i.asset_class_tier == "US_EQUITY"
     ]
     out = []
@@ -158,9 +164,13 @@ async def analyze_stock(
     inst = await mrepo.get_instrument(session, "STOCK", symbol)
     if inst is None:
         raise NotFoundError(f"Unknown stock {symbol}")
-    bars = await ds.fetch_bars(session, inst, "1d", limit=1500)
+    bars = await ds.fetch_bars(session, inst, "1d", limit=1500, wait_s=INTERACTIVE_WAIT_S)
     spy_inst = await mrepo.get_instrument(session, "STOCK", "SPY")
-    spy = await ds.fetch_bars(session, spy_inst, "1d", limit=1500) if spy_inst else None
+    spy = (
+        await ds.fetch_bars(session, spy_inst, "1d", limit=1500, wait_s=INTERACTIVE_WAIT_S)
+        if spy_inst
+        else None
+    )
     fund_ok = await ds.sync_fundamentals(session, inst)
     now = datetime.now(UTC)
     pit_all = await mrepo.load_fundamentals_pit(session, inst.id, now.date())
@@ -218,6 +228,26 @@ async def _absences(
     return split[home_af], split[away_af], bool(info["lineup_confirmed"])
 
 
+RATINGS_MAX_AGE = timedelta(days=3)  # the worker refits daily
+
+
+def odds_freshness(
+    captured_at: datetime | None, kickoff: datetime, now: datetime
+) -> FreshnessStatus:
+    """Pre-match prices move slowly days out and fast near kick-off, so how old odds may
+    be before they count as stale depends on the time left to kick-off."""
+    if captured_at is None:
+        return FreshnessStatus.UNAVAILABLE
+    to_kickoff = kickoff - now
+    if to_kickoff <= timedelta(hours=6):
+        tolerance = timedelta(hours=1)
+    elif to_kickoff <= timedelta(hours=48):
+        tolerance = timedelta(hours=8)
+    else:
+        tolerance = timedelta(hours=36)
+    return FreshnessStatus.LIVE if now - captured_at <= tolerance else FreshnessStatus.STALE
+
+
 async def analyze_fixture(
     session: AsyncSession, fixture_id: uuid.UUID, user_id: uuid.UUID | None
 ) -> AnalysisOutcome:
@@ -261,22 +291,22 @@ async def analyze_fixture(
     inputs = sp_engine.SportsInputs(
         history, odds_1x2 or None, odds_ou or None, None, h_abs, a_abs, cap1
     )
-    freshness = (
-        FreshnessStatus.LIVE
-        if cap1 and now - cap1 <= timedelta(hours=1)
-        else FreshnessStatus.STALE
-        if cap1
-        else FreshnessStatus.UNAVAILABLE
-    )
+    freshness = odds_freshness(cap1, fx.kickoff_at, now)
     active = await get_active_model(session, "SPORTS", sp_engine.MODEL_NAME)
+    ratings_freshness = (
+        FreshnessStatus.LIVE
+        if active and active.row.deployed_at and now - active.row.deployed_at <= RATINGS_MAX_AGE
+        else FreshnessStatus.STALE
+    )
     result = await asyncio.to_thread(
         sp_engine.analyze_fixture,
         ctx=ctx,
         inputs=inputs,
         model=active.artifact if active else None,
         freshness=freshness,
-        provider_timestamps={"oddsapi": cap1} if cap1 else {},
+        provider_timestamps={"bookmaker_odds": cap1} if cap1 else {},
         as_of=now,
+        ratings_freshness=ratings_freshness,
     )
     pred = await _persist(session, result, active.id if active else None, user_id, fixture_id=fx.id)
     return AnalysisOutcome(result, pred, None)

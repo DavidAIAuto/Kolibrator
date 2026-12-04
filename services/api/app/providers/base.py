@@ -150,16 +150,28 @@ class BaseHTTPProvider:
     def _check_payload(self, payload: Any) -> None:
         """Vendors that signal errors inside a 200 body override this."""
 
-    async def _get_json(self, path: str, params: dict[str, Any]) -> Any:
+    async def _get_json(
+        self,
+        path: str,
+        params: dict[str, Any],
+        *,
+        bucket: TokenBucket | bool | None = True,
+        request_timeout: float | None = None,
+    ) -> Any:
+        """`bucket=True` uses the provider's limiter, a TokenBucket overrides it, and
+        False/None skips it (only for endpoints that cost nothing against the plan)."""
         if not self.configured:
             raise ProviderUnavailable(f"{self.name}: API key not configured")
         if await self.breaker.is_open():
             raise CircuitOpenError(f"{self.name}: circuit open")
-        if self.bucket is not None and not await self.bucket.try_acquire():
+        limiter = self.bucket if bucket is True else (bucket or None)
+        if limiter is not None and not await limiter.try_acquire():
             raise ProviderUnavailable(f"{self.name}: local rate limit reached")
         try:
             resp = await self.client.get(
-                f"{self.base_url}{path}", params={**params, **self._auth_params()}
+                f"{self.base_url}{path}",
+                params={**params, **self._auth_params()},
+                timeout=request_timeout if request_timeout else httpx.USE_CLIENT_DEFAULT,
             )
         except (httpx.TimeoutException, httpx.TransportError) as exc:
             await self.breaker.record_failure()

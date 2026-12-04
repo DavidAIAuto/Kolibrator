@@ -7,12 +7,12 @@ import { FreshnessBadge } from "@/components/layout/FreshnessBadge";
 import { PageHeader } from "@/components/layout/PageHeader";
 import { AnalysisResult } from "@/components/prediction/AnalysisResult";
 import { KV } from "@/components/prediction/KeyValue";
+import { InstrumentPicker } from "@/components/prediction/InstrumentPicker";
 import { Segmented } from "@/components/prediction/Segmented";
 import { Button } from "@/components/ui/button";
 import { Card, CardHeader } from "@/components/ui/card";
 import { apiJson, ApiError } from "@/lib/api-client";
-import type { AnalyzeResponse, InstrumentOut } from "@/lib/api-types";
-import { useApi } from "@/lib/hooks";
+import type { AnalyzeResponse } from "@/lib/api-types";
 import { pct } from "@/lib/prediction-view";
 import { cn } from "@/lib/utils";
 
@@ -31,7 +31,6 @@ function Pillar({ name, score }: { name: string; score: number | null }) {
 }
 
 export default function StocksPage() {
-  const { data: stocks } = useApi<InstrumentOut[]>("/api/v1/instruments?domain=STOCK");
   const [symbol, setSymbol] = useState("AAPL");
   const [horizon, setHorizon] = useState<Horizon>("1w");
   const [res, setRes] = useState<AnalyzeResponse | null>(null);
@@ -66,11 +65,7 @@ export default function StocksPage() {
     <>
       <PageHeader title="Stock Intelligence" description="Dual-track: technical model (1d/1w primary) blended with point-in-time fundamentals (1m primary)." />
       <Card className="mb-4 flex flex-wrap items-center gap-3 p-3">
-        <select value={symbol} onChange={(e) => setSymbol(e.target.value)} className="num h-9 rounded-md border border-border bg-canvas px-2 text-sm" aria-label="Symbol">
-          {(stocks ?? []).filter((s) => s.asset_class_tier === "US_EQUITY").map((s) => (
-            <option key={s.symbol} value={s.symbol}>{s.symbol} · {s.display_name}</option>
-          ))}
-        </select>
+        <InstrumentPicker domain="STOCK" value={symbol} onChange={setSymbol} placeholder="Search stocks & ETFs (ticker or name)" />
         <Segmented options={HORIZONS} value={horizon} onChange={setHorizon} />
         <Button onClick={analyze} disabled={busy} size="sm">
           {busy ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Play className="h-3.5 w-3.5" />} Analyze

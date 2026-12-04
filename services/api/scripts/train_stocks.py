@@ -15,6 +15,7 @@ from app.engines.common.registry import ModelArtifact, register_and_activate, sa
 from app.engines.common.walkforward import train_walk_forward
 from app.engines.stocks import technicals as tc
 from app.engines.stocks.engine import CLASSES, model_name_for
+from app.services import universe
 from app.services.data_sync import sync_fundamentals
 from scripts._common import backfill_bars, report, version_tag
 
@@ -23,8 +24,10 @@ MIN_ROWS = 2000
 
 async def main(horizons: list[str], backfill: bool, activate: bool) -> None:
     async with SessionLocal() as s:
-        insts = await mrepo.list_instruments(s, "STOCK")
-        spy = next((i for i in insts if i.symbol == "SPY"), None)
+        # Training basket = the core universe (≈60 large caps across sectors + ETFs); the
+        # full listing is thousands of symbols, far beyond the free data plan.
+        insts = await universe.core_instruments(s, "STOCK")
+        spy = next((i for i in insts if i.symbol == universe.BENCHMARK), None)
         if backfill:
             for inst in insts:
                 print(f"  ↓ {inst.symbol} 1d: {await backfill_bars(s, inst, '1d')} bars")

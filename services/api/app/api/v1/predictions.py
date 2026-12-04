@@ -17,13 +17,15 @@ DB = Annotated[AsyncSession, Depends(get_db)]
 
 @router.get("", response_model=list[PredictionListItem])
 async def list_predictions(
-    _: CurrentUser,
+    user: CurrentUser,
     db: DB,
     domain: Annotated[str | None, Query(pattern="^(FOREX|STOCK|SPORTS)$")] = None,
     limit: Annotated[int, Query(ge=1, le=200)] = 50,
     offset: Annotated[int, Query(ge=0)] = 0,
 ) -> list[PredictionListItem]:
-    rows = await prepo.list_predictions(db, domain=domain, limit=limit, offset=offset)
+    rows = await prepo.list_predictions(
+        db, user_id=user.id, domain=domain, limit=limit, offset=offset
+    )
     return [
         PredictionListItem(
             id=p.id,
@@ -46,8 +48,8 @@ async def list_predictions(
 
 
 @router.get("/{prediction_id}", response_model=PredictionResponse)
-async def get_prediction(prediction_id: uuid.UUID, _: CurrentUser, db: DB) -> PredictionResponse:
-    p = await prepo.get_prediction(db, prediction_id)
+async def get_prediction(prediction_id: uuid.UUID, user: CurrentUser, db: DB) -> PredictionResponse:
+    p = await prepo.get_prediction(db, prediction_id, user.id)
     if p is None:
         raise NotFoundError("Prediction not found")
     return prepo.to_response(p)

@@ -5,7 +5,7 @@ from collections.abc import Sequence
 from datetime import date, datetime
 
 import pandas as pd
-from sqlalchemy import select
+from sqlalchemy import case, func, or_, select
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -35,6 +35,53 @@ async def list_instruments(session: AsyncSession, domain: str) -> Sequence[Instr
                 select(Instrument)
                 .where(Instrument.domain == domain, Instrument.is_active.is_(True))
                 .order_by(Instrument.asset_class_tier, Instrument.symbol)
+            )
+        )
+        .scalars()
+        .all()
+    )
+
+
+async def instruments_with_fundamentals(session: AsyncSession) -> Sequence[Instrument]:
+    has = select(StockFundamental.instrument_id).distinct().subquery()
+    return (
+        (
+            await session.execute(
+                select(Instrument)
+                .join(has, has.c.instrument_id == Instrument.id)
+                .where(Instrument.is_active.is_(True))
+            )
+        )
+        .scalars()
+        .all()
+    )
+
+
+async def search_instruments(
+    session: AsyncSession, domain: str, q: str, limit: int = 50
+) -> Sequence[Instrument]:
+    """Symbol prefix matches first, then name matches. `q` is matched literally."""
+    term = q.strip().upper()
+    esc = term.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
+    rank = case(
+        (func.upper(Instrument.symbol) == term, 0),
+        (func.upper(Instrument.symbol).like(f"{esc}%", escape="\\"), 1),
+        else_=2,
+    )
+    return (
+        (
+            await session.execute(
+                select(Instrument)
+                .where(
+                    Instrument.domain == domain,
+                    Instrument.is_active.is_(True),
+                    or_(
+                        func.upper(Instrument.symbol).like(f"{esc}%", escape="\\"),
+                        func.upper(Instrument.display_name).like(f"%{esc}%", escape="\\"),
+                    ),
+                )
+                .order_by(rank, func.length(Instrument.symbol), Instrument.symbol)
+                .limit(limit)
             )
         )
         .scalars()

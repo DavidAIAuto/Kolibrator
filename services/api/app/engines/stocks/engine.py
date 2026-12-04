@@ -9,10 +9,14 @@ import pandas as pd
 from pandas.tseries.offsets import BDay
 
 from app.engines.common.abstention import (
+    NO_EDGE_NOTE,
+    beats_baseline,
     binary_separation_ok,
     data_quality_score,
     evaluate_abstention,
     model_confidence,
+    weak_signal_confidence,
+    weak_signal_note,
 )
 from app.engines.common.registry import ModelArtifact
 from app.engines.common.result import EngineResult, accuracy_ref, round_probs, shap_drivers
@@ -190,6 +194,14 @@ def analyze_stock(
         "(run scripts/train_stocks.py)",
     )
     predicted = "ABSTAIN" if decision.abstained else max(probs, key=lambda c: probs[c])
+    if decision.weak_signal:
+        conf = weak_signal_confidence(conf)
+        conflicts.insert(0, weak_signal_note(probs))
+    if not decision.abstained and model is not None and not beats_baseline(model.validation):
+        # Confidence must reflect the track record: a horizon with no proven edge is LOW.
+        conf = weak_signal_confidence(conf)
+        if NO_EDGE_NOTE not in conflicts:
+            conflicts.append(NO_EDGE_NOTE)
     invalidation = []
     if expected_range and predicted == "UP":
         invalidation.append(f"Close below {expected_range['lower_1sigma']:.2f} (−1σ) before expiry")

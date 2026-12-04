@@ -164,7 +164,11 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** Instruments */
+        /**
+         * Instruments
+         * @description Without `q`: the core watchlist (all competitions for SPORTS_LEAGUE). With `q`: a
+         *     search over the full listing (≈6k stocks, ≈290 FX pairs).
+         */
         get: operations["instruments_api_v1_instruments_get"];
         put?: never;
         post?: never;
@@ -376,6 +380,13 @@ export interface components {
             league: string;
             /** League Name */
             league_name: string;
+            /** League Country */
+            league_country?: string | null;
+            /**
+             * League Priority
+             * @default 3
+             */
+            league_priority: number;
             /** Home */
             home: string;
             /** Away */
@@ -826,7 +837,9 @@ export interface operations {
             query?: never;
             header?: never;
             path?: never;
-            cookie?: never;
+            cookie?: {
+                aq_refresh?: string | null;
+            };
         };
         requestBody?: never;
         responses: {
@@ -836,6 +849,15 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
             };
         };
     };
@@ -982,6 +1004,8 @@ export interface operations {
         parameters: {
             query: {
                 domain: string;
+                q?: string | null;
+                limit?: number;
             };
             header?: never;
             path?: never;

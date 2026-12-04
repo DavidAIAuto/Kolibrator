@@ -19,7 +19,8 @@ All are in the root `Makefile`. Host targets reach the Docker DB at `localhost:5
 make install            # uv sync (backend deps)
 make infra              # start only db + redis in Docker
 make migrate-host       # alembic upgrade head against the Docker DB
-make seed               # seed instruments
+make seed               # seed the original core instruments
+make universe           # load all ~6.4k US stocks + ETFs, ~290 FX pairs, 42 football competitions
 make api                # uvicorn --reload on :8000 (host)
 make web                # next dev on :3000
 make up / make down     # full stack in Docker
@@ -28,10 +29,11 @@ make test               # unit tests
 make test-all           # unit + guardrails tests
 make test-integration   # needs Postgres running (make infra)
 make lint               # ruff check + mypy app (strict)
-make web-build          # tsc --noEmit + eslint + next build
+make web-build          # tsc --noEmit + eslint + next build (never while `next dev` runs: both write .next)
 make types              # regenerate apps/web/src/lib/types.generated.ts from the FastAPI OpenAPI schema
 
 make train-forex | train-stocks | train-sports   # train models, write artifacts, register them in the DB
+                                                 # (train-sports --sync also downloads results/fixtures)
 ```
 
 Single test: `cd services/api && uv run pytest tests/unit/test_devig.py::test_name -q`
@@ -48,11 +50,19 @@ Single test: `cd services/api && uv run pytest tests/unit/test_devig.py::test_na
 - Sports uses Dixon-Coles (`dixon_coles.py`) and bookmaker odds de-vigging (`devig.py`).
 - **No look-ahead:** features may only use data available at prediction time. For example, fundamentals are filtered by `filing_date`, not `period_end`, and only completed bars are used. `tests/unit/test_leakage.py` enforces this. Keep it passing when you change features.
 
-**Providers (`providers/`):** adapters for Twelve Data, FMP, API-Football and The Odds API. `base.py` has a Redis token bucket, a circuit breaker and a read-through cache. If the upstream fails, the last good payload is served marked `STALE`. If no cached copy exists, `ProviderUnavailable` is raised. Adapters must never fabricate data. `registry.py` lists which providers are implemented and which are configured.
+**Universe (`services/universe.py`, `scripts/sync_universe.py`):** every listed instrument can be analysed on demand (its bars are fetched at analysis time), but only the *core* lists (`CORE_FX`, `CORE_STOCKS`) are kept warm by the worker and used for training. Never loop over `list_instruments("STOCK")` in jobs: it is thousands of rows and the Twelve Data free plan is 8 req/min, 800/day. `/instruments` returns the core list without `q` and searches the full listing with it.
 
-**AI (`ai/`):** `service.py` streams Anthropic chat with read-only tools (`tools.py`) and SSE events. The LLM never produces or changes probabilities. It only receives the read-only `PredictionEvidencePack`. `verifier.py` checks every percentage written next to a probability keyword against the evidence or tool results (±0.2pp). Untraceable numbers trigger a correction prompt. These rules are tested in `tests/guardrails/`.
+**Providers (`providers/`):** Twelve Data (FX/stocks), FMP (fundamentals; free plan returns 402), football-data.co.uk (`footballdata.py`: free CSV results, xG, fixtures and odds for ~37 leagues; kick-off times are UK time converted to UTC), The Odds API (`oddsapi.py`: the `/events` fixture listing is free, `/odds` costs 2 credits; monthly budget enforced by its token bucket). API-Football is legacy (free plan stops at 2024). `base.py` has the Redis token bucket, circuit breaker and read-through cache: on upstream failure the last good payload is served marked `STALE`, with no cached copy `ProviderUnavailable` is raised. Adapters never fabricate data.
 
-**Worker:** `workers/settings.py` (ARQ) runs cron syncs: market data every 5 minutes (FX majors; stocks only during US session hours) and sports fixtures/odds every 30 minutes.
+**Football data model:** teams from football-data are country-scoped (`FD_<COUNTRY>_<NAME>`) so same-named clubs never share a rating. Fixture natural keys are `af_fixture_id`, `fd_key` or `odds_event_id`; a match seen by two sources is merged (`find_fixture`, `merge_fixture_into`). Odds API names are mapped onto football-data names by `oddsapi.match_team` (strict: aliases, club-type-word guard, leftover-word check, reserve markers); when it cannot decide it returns None rather than guess. Cups (UCL/UEL/UECL/LIB/SAU, `family == "oddsapi"`) are never rating-fitted; the engine forecasts them from the de-vigged bookmaker consensus.
+
+**Abstention policy:** abstain only for real blockers (no model, data quality < 0.65, imminent high-impact event, no distribution). A weak separation is issued as a LOW-confidence "slight lean"; a model whose validation Brier does not beat the base rate also has its confidence capped at LOW (`beats_baseline`).
+
+**AI (`ai/`):** `LLM_PROVIDER` selects OpenAI (`OPENAI_MODEL_NAME`) or Anthropic (`LLM_MODEL_NAME`). Prompts are written for non-experts (no jargon). `service.py` streams chat with read-only tools (`tools.py`) and SSE events. The LLM never produces or changes probabilities. It only receives the read-only `PredictionEvidencePack`. `verifier.py` checks every percentage written next to a probability keyword against the evidence or tool results (±0.2pp). Untraceable numbers trigger a correction prompt. These rules are tested in `tests/guardrails/`.
+
+**Worker:** `workers/settings.py` (ARQ): one core FX pair/timeframe every 5 min plus core stocks after the US close (daily Twelve Data budget), football-data + free Odds API fixtures every 3 h, Odds API odds once a day (cups first), and a daily Dixon-Coles refit (`engines/sports/training.py`).
+
+**Security:** login/registration and AI calls are rate-limited (`core/ratelimit.py`, fail-open on Redis errors); refresh tokens are single-use (jti revoked on rotation and logout); predictions are visible only to their owner or when system-owned (`predictions.visible_to`), including through AI tools. API and web send security headers; the web CSP lives in `next.config.ts`.
 
 **Other:** async SQLAlchemy 2 + asyncpg. Models live in `db/models`, queries in `db/repositories`, migrations in `alembic/versions`. Auth uses argon2 and JWT. The refresh token is an httpOnly cookie scoped to `/api/v1/auth`. Logging uses structlog. Ruff line length is 100. Math symbols in comments are allowed (RUF001-003 ignored).
 

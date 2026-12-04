@@ -1,7 +1,7 @@
 API_DIR := services/api
 HOST_DB_URL := postgresql+asyncpg://aether:aether_pass@localhost:5432/aether_quant
 
-.PHONY: up down infra migrate migrate-host migrate-sql seed test test-integration lint psql install api web web-build types train-forex train-stocks train-sports test-all
+.PHONY: up down infra migrate migrate-host migrate-sql seed universe test test-integration lint psql install api web web-build types train-forex train-stocks train-sports test-all
 
 install:
 	cd $(API_DIR) && uv sync
@@ -38,6 +38,9 @@ psql:
 
 seed:
 	cd $(API_DIR) && DATABASE_URL=$(HOST_DB_URL) uv run python -m scripts.seed_instruments
+
+universe:
+	cd $(API_DIR) && DATABASE_URL=$(HOST_DB_URL) REDIS_URL=redis://localhost:6379/0 uv run python -m scripts.sync_universe
 
 api:
 	cd $(API_DIR) && DATABASE_URL=$(HOST_DB_URL) REDIS_URL=redis://localhost:6379/0 uv run uvicorn app.main:app --reload --port 8000

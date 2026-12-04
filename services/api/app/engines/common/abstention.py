@@ -110,6 +110,44 @@ def event_risk_penalty(n_high_impact_events: int) -> float:
 class AbstentionDecision:
     abstained: bool
     reason: str | None
+    # The leading outcome is only marginally ahead: the forecast is still issued, but as a
+    # low-confidence lean (see `weak_signal_confidence`) rather than withheld.
+    weak_signal: bool = False
+
+
+WEAK_SIGNAL_CONFIDENCE_CAP = 39.0  # top of the LOW band
+
+
+def weak_signal_confidence(conf: "Confidence") -> "Confidence":
+    score = min(conf.score, WEAK_SIGNAL_CONFIDENCE_CAP)
+    return Confidence(
+        score=score,
+        label=confidence_label(score),
+        components={**conf.components, "weak_signal_cap": WEAK_SIGNAL_CONFIDENCE_CAP},
+    )
+
+
+NO_EDGE_NOTE = (
+    "In testing, this model has not beaten a simple baseline for this horizon, so its lean "
+    "should be treated with caution"
+)
+
+
+def beats_baseline(validation: Mapping[str, object] | None) -> bool:
+    """True if the model's out-of-sample Brier score is better than the base-rate forecast.
+    Unknown (no validation figures) counts as not proven."""
+    if not validation:
+        return False
+    brier, base = validation.get("brier"), validation.get("base_rate_brier")
+    return isinstance(brier, int | float) and isinstance(base, int | float) and brier < base
+
+
+def weak_signal_note(probs: Mapping[str, float]) -> str:
+    top = max(probs, key=lambda k: probs[k])
+    return (
+        f"Weak signal: {top} leads at only {probs[top]:.0%}, so this is a slight lean, "
+        "not a strong call"
+    )
 
 
 def fx_separation_ok(probs: Mapping[str, float]) -> bool:
@@ -131,7 +169,9 @@ def evaluate_abstention(
     separation_ok: bool = True,
     extra_block: str | None = None,
 ) -> AbstentionDecision:
-    """Rules are checked in priority order; first hit wins.
+    """Rules are checked in priority order; first hit wins. Abstention is reserved for real
+    blockers (no model, poor data, an imminent binary event, no distribution); a weak but
+    valid signal is issued as a low-confidence lean.
 
     `imminent_binary_event` = name of a high-impact event within 2h (only gates 15m/1h).
     `extra_block` = engine-specific hard stop (e.g. no validated model deployed).
@@ -149,7 +189,5 @@ def evaluate_abstention(
     if probs is None:
         return AbstentionDecision(True, "No probability distribution available")
     if not separation_ok:
-        return AbstentionDecision(
-            True, "Outcome probabilities do not clear the minimum separation threshold"
-        )
+        return AbstentionDecision(False, None, weak_signal=True)
     return AbstentionDecision(False, None)

@@ -2,6 +2,7 @@
 read-only tool contract. Uses a scripted fake LLM: no network, deterministic."""
 
 import json
+import uuid
 from collections.abc import AsyncIterator
 from datetime import UTC, datetime
 from typing import Any
@@ -174,7 +175,9 @@ def test_non_abstained_pack_must_sum_to_one() -> None:
 
 def test_system_prompt_requires_abstention_explanation_and_no_invention() -> None:
     p = ANALYST_SYSTEM_PROMPT.lower()
-    assert "abstained" in p and "declined to issue a directional" in p
+    assert "abstained" in p and "why no forecast was issued" in p
+    # Written for non-experts: jargon is banned and must be translated.
+    assert "plain english" in p and "brier score" in p and "avoid jargon" in p
     assert "do not estimate" in p and "invent" in p
     assert "real-money" in p
 
@@ -242,12 +245,14 @@ def test_exactly_the_five_read_only_tools_are_registered() -> None:
 async def test_tool_inputs_are_validated_before_execution() -> None:
     nos: Any = None  # validation fails before any DB access
     out, err = await ai_tools.execute_tool(
-        nos, "get_prediction_evidence", {"prediction_id": "nope"}
+        nos, "get_prediction_evidence", {"prediction_id": "nope"}, user_id=uuid.uuid4()
     )
     assert err and "INVALID_INPUT" in out
-    out, err = await ai_tools.execute_tool(nos, "place_trade", {})
+    out, err = await ai_tools.execute_tool(nos, "place_trade", {}, user_id=uuid.uuid4())
     assert err and "unknown tool" in out
-    out, err = await ai_tools.execute_tool(nos, "compare_predictions", {"prediction_ids": []})
+    out, err = await ai_tools.execute_tool(
+        nos, "compare_predictions", {"prediction_ids": []}, user_id=uuid.uuid4()
+    )
     assert err
 
 

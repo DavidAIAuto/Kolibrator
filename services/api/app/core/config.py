@@ -20,7 +20,7 @@ class Settings(BaseSettings):
     # App & Security
     environment: Literal["development", "test", "staging", "production"] = "development"
     jwt_secret_key: SecretStr = SecretStr(_JWT_PLACEHOLDER)
-    jwt_algorithm: str = "HS256"
+    jwt_algorithm: Literal["HS256", "HS384", "HS512"] = "HS256"
     jwt_access_expire_minutes: int = Field(default=15, gt=0)
     jwt_refresh_expire_days: int = Field(default=7, gt=0)
     cors_origins: Annotated[list[str], NoDecode] = ["http://localhost:3000"]

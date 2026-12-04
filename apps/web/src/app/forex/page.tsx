@@ -7,19 +7,18 @@ import { FreshnessBadge } from "@/components/layout/FreshnessBadge";
 import { PageHeader } from "@/components/layout/PageHeader";
 import { AnalysisResult } from "@/components/prediction/AnalysisResult";
 import { KV } from "@/components/prediction/KeyValue";
+import { InstrumentPicker } from "@/components/prediction/InstrumentPicker";
 import { Segmented } from "@/components/prediction/Segmented";
 import { Button } from "@/components/ui/button";
 import { Card, CardHeader } from "@/components/ui/card";
 import { apiJson, ApiError } from "@/lib/api-client";
-import type { AnalyzeResponse, InstrumentOut } from "@/lib/api-types";
-import { useApi } from "@/lib/hooks";
+import type { AnalyzeResponse } from "@/lib/api-types";
 
 const HORIZONS = ["15m", "1h", "4h", "1d", "1w"] as const;
 type Horizon = (typeof HORIZONS)[number];
 type Lv = { price: number; touches: number };
 
 export default function ForexPage() {
-  const { data: pairs } = useApi<InstrumentOut[]>("/api/v1/instruments?domain=FOREX");
   const [symbol, setSymbol] = useState("EUR/USD");
   const [horizon, setHorizon] = useState<Horizon>("1h");
   const [res, setRes] = useState<AnalyzeResponse | null>(null);
@@ -61,16 +60,7 @@ export default function ForexPage() {
         description="Multi-timeframe probabilistic direction (UP / RANGE / DOWN vs 0.35·ATR), volatility cone and S/R structure."
       />
       <Card className="mb-4 flex flex-wrap items-center gap-3 p-3">
-        <select
-          value={symbol}
-          onChange={(e) => setSymbol(e.target.value)}
-          className="num h-9 rounded-md border border-border bg-canvas px-2 text-sm"
-          aria-label="Currency pair"
-        >
-          {(pairs ?? [{ symbol: "EUR/USD", asset_class_tier: "MAJOR" } as InstrumentOut]).map((p) => (
-            <option key={p.symbol} value={p.symbol}>{p.symbol} · {p.asset_class_tier}</option>
-          ))}
-        </select>
+        <InstrumentPicker domain="FOREX" value={symbol} onChange={setSymbol} placeholder="Search currency pairs (e.g. EUR, JPY)" />
         <Segmented options={HORIZONS} value={horizon} onChange={setHorizon} />
         <Button onClick={analyze} disabled={busy} size="sm">
           {busy ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Play className="h-3.5 w-3.5" />} Analyze

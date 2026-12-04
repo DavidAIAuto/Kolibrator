@@ -35,7 +35,11 @@ async def backfill_bars(
             await session.commit()
             return n
         except ProviderUnavailable as exc:
-            if "rate limit" in str(exc) and waited < max_wait_s:
+            # Wait out both our own limiter and an open circuit breaker (it closes after
+            # 120 s) rather than skipping the symbol: one 429 would otherwise blank every
+            # symbol fetched during the cool-down.
+            transient = "rate limit" in str(exc) or "circuit open" in str(exc)
+            if transient and waited < max_wait_s:
                 await asyncio.sleep(8)
                 waited += 8
                 continue
@@ -64,6 +68,6 @@ def report(validation: dict[str, object]) -> None:
     brier, base = validation.get("brier"), validation.get("base_rate_brier")
     if isinstance(brier, float) and isinstance(base, float) and brier >= base:
         print(
-            "  ⚠ calibrated Brier does not beat the base-rate forecast; the engine will "
-            "mostly abstain via the separation threshold, which is the honest outcome."
+            "  ⚠ calibrated Brier does not beat the base-rate forecast: this horizon has no "
+            "measurable edge, so its calls will mostly show as low-confidence slight leans."
         )

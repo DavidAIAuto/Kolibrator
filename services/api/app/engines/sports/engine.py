@@ -6,6 +6,7 @@ from datetime import datetime, timedelta
 from typing import Any, cast
 
 from app.engines.common.abstention import (
+    DataQuality,
     data_quality_score,
     evaluate_abstention,
     model_confidence,
@@ -14,11 +15,12 @@ from app.engines.common.registry import ModelArtifact
 from app.engines.common.result import EngineResult, accuracy_ref, round_probs
 from app.engines.sports import dixon_coles as dc
 from app.engines.sports import features as sf
-from app.engines.sports.devig import OddsQuote, market_value_table
+from app.engines.sports.devig import OddsQuote, fair_probabilities, market_value_table
 from app.schemas.prediction import Domain, FreshnessStatus, SignalDriver
 
 MODEL_NAME = "dixon_coles"
 SHARP_BOOKMAKER = "pinnacle"
+MARKET_ONLY_CONFIDENCE_CAP = 55.0  # consensus forecasts never read as HIGH confidence
 
 
 @dataclass(frozen=True)
@@ -53,7 +55,10 @@ def analyze_fixture(
     freshness: FreshnessStatus,
     provider_timestamps: dict[str, datetime],
     as_of: datetime,
+    ratings_freshness: FreshnessStatus = FreshnessStatus.LIVE,
 ) -> EngineResult:
+    """`freshness` describes the bookmaker odds; `ratings_freshness` the team-strength fit.
+    Data quality is judged on whichever source the forecast actually rests on."""
     missing: list[str] = list(inputs.extra_missing)
     history = sf.pre_match_only(inputs.history, min(as_of, ctx.kickoff_at))
     params: dc.DCParams | None = model.payload.get("params", {}).get(ctx.league) if model else None
@@ -70,7 +75,6 @@ def analyze_fixture(
     if lg_xg is None or xr_h is None or xr_a is None:
         missing.append("xg_coverage")
 
-    dq = data_quality_score(freshness, "PRE_MATCH", missing)
     metrics: dict[str, Any] = {
         "fixture_id": ctx.fixture_id,
         "league": ctx.league,
@@ -83,11 +87,62 @@ def analyze_fixture(
     block: str | None = None
 
     if params is None:
-        block = f"No validated Dixon-Coles fit deployed for league {ctx.league}"
+        block = (
+            "This competition has no league table to rate teams on (e.g. a cup between "
+            "clubs from different leagues), so the forecast can only come from bookmaker "
+            "prices"
+        )
     elif not (params.has_team(ctx.home) and params.has_team(ctx.away)):
-        block = "Insufficient rating history for one or both teams (e.g. newly promoted)"
+        block = "Not enough recent matches to rate one or both teams"
 
-    if block is None and params is not None:
+    # Fallback: without ratings, the de-vigged bookmaker consensus is the best available
+    # forecast. It is labelled as such and carries no claim of an independent edge.
+    market_only = False
+    confidence_cap = 100.0
+    if block is not None and inputs.odds_1x2:
+        fair, ref_book, books = fair_probabilities(
+            inputs.odds_1x2, ["HOME", "DRAW", "AWAY"], SHARP_BOOKMAKER
+        )
+        if fair:
+            market_only = True
+            confidence_cap = MARKET_ONLY_CONFIDENCE_CAP
+            probs = round_probs(fair)
+            sub_models["market_devigged"] = probs
+            fair_ou, _, _ = fair_probabilities(inputs.odds_ou25 or [], ["OVER", "UNDER"])
+            metrics.update(
+                {
+                    "forecast_source": "bookmaker_consensus",
+                    "reference_bookmaker": ref_book,
+                    "bookmaker_overround": {b: round(v, 4) for b, v in books.items()},
+                    "markets": {
+                        "1X2": probs,
+                        **({"OU_2_5": round_probs(fair_ou)} if fair_ou else {}),
+                    },
+                }
+            )
+            drivers = [
+                SignalDriver(
+                    feature_name="bookmaker_consensus",
+                    value=round(max(probs.values()), 4),
+                    direction=max(probs, key=lambda k: probs[k]),
+                    weight=1.0,
+                    note=f"Bookmakers' fair prices ({ref_book}), margin removed",
+                )
+            ]
+            conflicts.append(
+                "No team ratings for this match: the chances mirror the bookmakers' prices "
+                "and carry no independent model edge"
+            )
+            block = None
+    if block is not None:
+        block += ". No bookmaker prices are available yet either; they are refreshed daily."
+
+    dq: DataQuality | None = None
+    if block is None and params is not None and not market_only:
+        metrics["forecast_source"] = "dixon_coles_xg"
+        if inputs.odds_1x2 and freshness == FreshnessStatus.STALE:
+            missing.append("recent_bookmaker_odds")
+        dq = data_quality_score(ratings_freshness, "PRE_MATCH", missing)
         lam_dc = params.lambdas(ctx.home, ctx.away)
         lam_xg = sf.xg_lambdas(xr_h, xr_a, lg_xg) if (xr_h and xr_a and lg_xg) else None
         lh, la = sf.blend(lam_dc, lam_xg)
@@ -166,8 +221,14 @@ def analyze_fixture(
         if lam_xg and abs(lam_xg[0] - lam_dc[0]) / lam_dc[0] > 0.25:
             conflicts.append("Goals-based and xG-based home attack rates differ by > 25%")
 
+    if dq is None:  # consensus forecast rests on the odds; abstentions report the odds too
+        dq = data_quality_score(
+            freshness if market_only else ratings_freshness, "PRE_MATCH", missing
+        )
     conf = model_confidence(
-        probs or {"HOME": 1 / 3, "DRAW": 1 / 3, "AWAY": 1 / 3}, list(sub_models.values())
+        probs or {"HOME": 1 / 3, "DRAW": 1 / 3, "AWAY": 1 / 3},
+        list(sub_models.values()),
+        cap=confidence_cap,
     )
     decision = evaluate_abstention(
         data_quality=dq.score, horizon="PRE_MATCH", probs=probs or None, extra_block=block

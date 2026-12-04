@@ -59,3 +59,43 @@ export const OUTCOME_TEXT: Record<string, string> = {
 
 export const pct = (v: number | null | undefined, d = 1) => (v == null || Number.isNaN(v) ? "—" : `${(v * 100).toFixed(d)}%`);
 export const num = (v: number | null | undefined, d = 4) => (v == null || Number.isNaN(v) ? "—" : v.toFixed(d));
+
+/** Plain-language names for outcomes, markets and bookmaker ids shown to users. */
+export const OUTCOME_LABEL: Record<string, string> = {
+  UP: "Up", DOWN: "Down", RANGE: "Sideways",
+  HOME: "Home win", DRAW: "Draw", AWAY: "Away win",
+  OVER: "Over", UNDER: "Under", YES: "Yes", NO: "No",
+  HOME_OR_DRAW: "Home or draw", HOME_OR_AWAY: "Home or away", DRAW_OR_AWAY: "Draw or away",
+  ABSTAIN: "No forecast",
+};
+
+export const MARKET_LABEL: Record<string, string> = {
+  "1X2": "Match result",
+  OU_1_5: "Over/Under 1.5 goals",
+  OU_2_5: "Over/Under 2.5 goals",
+  OU_3_5: "Over/Under 3.5 goals",
+  BTTS: "Both teams to score",
+  "1H_1X2": "Half-time result",
+  DOUBLE_CHANCE: "Double chance",
+};
+
+export const BOOKMAKER_LABEL: Record<string, string> = {
+  pinnacle: "Pinnacle",
+  bet365: "Bet365",
+  market_avg: "Market average",
+  market_max: "Best price (any bookmaker)",
+};
+
+export const bookmakerLabel = (b: string | null | undefined) =>
+  b ? BOOKMAKER_LABEL[b] ?? b.replaceAll("_", " ").replace(/\b\w/g, (c) => c.toUpperCase()) : "—";
+
+/** How strongly the engine holds its view, in words (confidence label → phrase). */
+export const CONVICTION: Record<ConfidenceLabel, string> = {
+  LOW: "slight lean",
+  MODERATE: "clear lean",
+  HIGH: "strong call",
+};
+
+export function dataQualityWord(q: number): string {
+  return q >= 0.85 ? "Good" : q >= 0.65 ? "Fair" : "Poor";
+}

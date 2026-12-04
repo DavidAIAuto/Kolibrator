@@ -147,16 +147,24 @@ class APIFootballProvider(BaseHTTPProvider, SportsProvider):
     def __init__(
         self, api_key: str | None, redis: Redis, *, client: httpx.AsyncClient | None = None
     ) -> None:
-        # Free plan ≈ 100 requests/day, 10/min.
-        bucket = TokenBucket(redis, self.name, capacity=10, refill_per_sec=10 / 60)
+        # Free plan: 100 requests/day (and 10/min). A burst of 10, then the daily allowance
+        # spread out, so the quota cannot be exhausted in the first minutes of the day.
+        bucket = TokenBucket(redis, self.name, capacity=10, refill_per_sec=90 / 86400)
         super().__init__(api_key, redis, client=client, bucket=bucket)
 
     def _auth_params(self) -> dict[str, str]:
         return {}
 
-    async def _get_json(self, path: str, params: dict[str, Any]) -> Any:
+    async def _get_json(
+        self,
+        path: str,
+        params: dict[str, Any],
+        *,
+        bucket: TokenBucket | bool | None = True,
+        request_timeout: float | None = None,
+    ) -> Any:
         self.client.headers["x-apisports-key"] = self.api_key or ""
-        return await super()._get_json(path, params)
+        return await super()._get_json(path, params, bucket=bucket, request_timeout=request_timeout)
 
     def _check_payload(self, payload: Any) -> None:
         errs = payload.get("errors") if isinstance(payload, dict) else None

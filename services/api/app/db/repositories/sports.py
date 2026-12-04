@@ -5,13 +5,15 @@ from collections.abc import Sequence
 from datetime import datetime, timedelta
 from typing import Any
 
-from sqlalchemy import or_, select
+from sqlalchemy import delete, literal, or_, select, update
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import aliased
 
 from app.db.models import (
     Instrument,
+    PaperSportsBet,
+    Prediction,
     ProviderMapping,
     SportsFixture,
     SportsFixtureStats,
@@ -72,11 +74,16 @@ async def ensure_odds_team(session: AsyncSession, league_code: str, name: str) -
 
 async def league_teams(session: AsyncSession, league_id: uuid.UUID) -> dict[str, uuid.UUID]:
     """{display name: team id} for every team that has a fixture in this league."""
-    side = select(SportsFixture.home_team_id.label("tid")).where(
-        SportsFixture.league_id == league_id
-    ).union(
-        select(SportsFixture.away_team_id.label("tid")).where(SportsFixture.league_id == league_id)
-    ).subquery()
+    side = (
+        select(SportsFixture.home_team_id.label("tid"))
+        .where(SportsFixture.league_id == league_id)
+        .union(
+            select(SportsFixture.away_team_id.label("tid")).where(
+                SportsFixture.league_id == league_id
+            )
+        )
+        .subquery()
+    )
     rows = await session.execute(
         select(Instrument.display_name, Instrument.id).join(side, side.c.tid == Instrument.id)
     )
@@ -91,6 +98,7 @@ async def find_fixture(
     kickoff: datetime,
     *,
     odds_only: bool = False,
+    results_only: bool = False,
     window: timedelta = timedelta(hours=3),
 ) -> uuid.UUID | None:
     """The same match stored from another source (kick-off times can differ slightly)."""
@@ -100,9 +108,79 @@ async def find_fixture(
         SportsFixture.away_team_id == away_id,
         SportsFixture.kickoff_at.between(kickoff - window, kickoff + window),
     )
+    from_results = or_(
+        SportsFixture.metadata_json.has_key("af_fixture_id"),
+        SportsFixture.metadata_json.has_key("fd_key"),
+    )
     if odds_only:
-        q = q.where(~SportsFixture.metadata_json.has_key("af_fixture_id"))
+        q = q.where(~from_results)
+    if results_only:
+        q = q.where(from_results)
     return (await session.execute(q.limit(1))).scalar_one_or_none()
+
+
+async def ensure_fd_team(session: AsyncSession, country: str, name: str) -> uuid.UUID:
+    """Teams from football-data.co.uk: domain SPORTS_TEAM, country-scoped symbol."""
+    from app.providers.footballdata import team_symbol
+
+    stmt = (
+        insert(Instrument)
+        .values(
+            domain="SPORTS_TEAM",
+            symbol=team_symbol(country, name),
+            display_name=name,
+            asset_class_tier="FOOTBALL",
+            metadata_json={"country": country, "name": name, "source": "footballdata"},
+        )
+        .on_conflict_do_update(index_elements=["domain", "symbol"], set_={"display_name": name})
+        .returning(Instrument.id)
+    )
+    return (await session.execute(stmt)).scalar_one()
+
+
+async def fixture_keys(session: AsyncSession, league_id: uuid.UUID) -> dict[str, uuid.UUID]:
+    """{fd_key: fixture id} for one league, so a sync can skip rows it already has."""
+    rows = await session.execute(
+        select(SportsFixture.metadata_json["fd_key"].astext, SportsFixture.id).where(
+            SportsFixture.league_id == league_id, SportsFixture.metadata_json.has_key("fd_key")
+        )
+    )
+    return {k: fid for k, fid in rows.all()}
+
+
+async def fd_teams(session: AsyncSession, country: str | None = None) -> dict[str, uuid.UUID]:
+    """{display name: id} of football-data teams, optionally one country's."""
+    q = select(Instrument.display_name, Instrument.id).where(
+        Instrument.domain == "SPORTS_TEAM", Instrument.symbol.like("FD\\_%")
+    )
+    if country:
+        q = q.where(Instrument.metadata_json["country"].astext == country)
+    return {n: i for n, i in (await session.execute(q)).all()}
+
+
+async def merge_fixture_into(session: AsyncSession, drop: uuid.UUID, keep: uuid.UUID) -> None:
+    """Fold a duplicate fixture row into the canonical one: odds snapshots and predictions
+    move over (snapshot clashes keep the canonical row's copy), metadata is merged, the
+    duplicate is deleted."""
+    if drop == keep:
+        return
+    cols = [c.name for c in SportsOddsSnapshot.__table__.columns if c.name != "fixture_id"]
+    moved = select(
+        *[SportsOddsSnapshot.__table__.c[c] for c in cols], literal(keep).label("fixture_id")
+    ).where(SportsOddsSnapshot.fixture_id == drop)
+    await session.execute(
+        insert(SportsOddsSnapshot)
+        .from_select([*cols, "fixture_id"], moved)
+        .on_conflict_do_nothing()
+    )
+    await session.execute(delete(SportsOddsSnapshot).where(SportsOddsSnapshot.fixture_id == drop))
+    for model in (Prediction, PaperSportsBet):  # every table referencing sports_fixtures
+        await session.execute(update(model).where(model.fixture_id == drop).values(fixture_id=keep))
+    dup, canon = await session.get(SportsFixture, drop), await session.get(SportsFixture, keep)
+    if dup is not None and canon is not None:
+        canon.metadata_json = {**dup.metadata_json, **canon.metadata_json}
+        await session.delete(dup)
+    await session.flush()
 
 
 async def fixture_by_odds_event(session: AsyncSession, event_id: str) -> uuid.UUID | None:
@@ -115,12 +193,15 @@ async def fixture_by_odds_event(session: AsyncSession, event_id: str) -> uuid.UU
     ).scalar_one_or_none()
 
 
+NATURAL_KEYS = ("af_fixture_id", "fd_key", "odds_event_id")
+
+
 async def upsert_fixture(session: AsyncSession, row: dict[str, Any]) -> uuid.UUID:
-    """Natural key: `metadata_json["af_fixture_id"]` (API-Football) or, for fixtures known
-    only from The Odds API, `metadata_json["odds_event_id"]`. An API-Football fixture
-    adopts a matching Odds-API-only row so the same match is never stored twice."""
+    """Natural key: the first of NATURAL_KEYS present in `row["metadata_json"]`
+    (API-Football id, football-data key, or Odds API event id). A fixture from a results
+    source adopts a matching Odds-API-only row so the same match is never stored twice."""
     meta = row["metadata_json"]
-    key = "af_fixture_id" if "af_fixture_id" in meta else "odds_event_id"
+    key = next(k for k in NATURAL_KEYS if k in meta)
     existing = (
         await session.execute(
             select(SportsFixture.id).where(
@@ -128,9 +209,13 @@ async def upsert_fixture(session: AsyncSession, row: dict[str, Any]) -> uuid.UUI
             )
         )
     ).scalar_one_or_none()
-    if existing is None and key == "af_fixture_id":
+    if existing is None and key != "odds_event_id":
         existing = await find_fixture(
-            session, row["league_id"], row["home_team_id"], row["away_team_id"], row["kickoff_at"],
+            session,
+            row["league_id"],
+            row["home_team_id"],
+            row["away_team_id"],
+            row["kickoff_at"],
             odds_only=True,
         )
         if existing is not None:
@@ -175,18 +260,35 @@ async def upcoming_fixtures(
 ) -> list[dict[str, Any]]:
     H, A, L = aliased(Instrument), aliased(Instrument), aliased(Instrument)
     q = (
-        select(SportsFixture, H.display_name, A.display_name, L.symbol, L.display_name)
+        select(
+            SportsFixture, H.display_name, A.display_name, L.symbol, L.display_name, L.metadata_json
+        )
         .join(H, H.id == SportsFixture.home_team_id)
         .join(A, A.id == SportsFixture.away_team_id)
         .join(L, L.id == SportsFixture.league_id)
-        .where(SportsFixture.kickoff_at >= start, SportsFixture.kickoff_at <= end)
+        .where(
+            SportsFixture.kickoff_at >= start,
+            SportsFixture.kickoff_at <= end,
+            SportsFixture.status.not_in(("PST", "CANC", "FT")),
+            L.is_active.is_(True),
+        )
         .order_by(SportsFixture.kickoff_at)
     )
     if league_ids:
         q = q.where(SportsFixture.league_id.in_(league_ids))
     out = []
-    for fx, hn, an, lcode, lname in (await session.execute(q)).all():
-        out.append({"fixture": fx, "home": hn, "away": an, "league": lcode, "league_name": lname})
+    for fx, hn, an, lcode, lname, lmeta in (await session.execute(q)).all():
+        out.append(
+            {
+                "fixture": fx,
+                "home": hn,
+                "away": an,
+                "league": lcode,
+                "league_name": lname,
+                "league_country": (lmeta or {}).get("country"),
+                "league_priority": int((lmeta or {}).get("odds_priority", 3)),
+            }
+        )
     return out
 
 

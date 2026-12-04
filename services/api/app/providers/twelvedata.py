@@ -148,3 +148,56 @@ class TwelveDataProvider(BaseHTTPProvider, MarketDataProvider):
         return await self._cached(
             f"aq:quote:{self.name}:{symbol}", ttl, Quote, fetch, mark_stale=stale_quote
         )
+
+
+# --------------------------------------------------------------------------- reference data
+STOCK_EXCHANGES = frozenset({"NASDAQ", "NYSE"})
+ETF_EXCHANGES = frozenset({"NASDAQ", "NYSE", "CBOE"})  # excludes OTC and unlisted funds
+STOCK_TYPES = frozenset({"Common Stock", "American Depositary Receipt", "REIT"})
+FX_GROUPS = frozenset({"Major", "Minor", "Exotic"})  # Exotic-Cross: illiquid, rarely quoted
+
+
+async def list_us_stocks(td: TwelveDataProvider) -> list[dict[str, str]]:
+    """NASDAQ/NYSE common stocks, ADRs and REITs: [{symbol, name, exchange, type}]."""
+    p = await td._get_json("/stocks", {"country": "United States"}, request_timeout=120.0)
+    rows = p.get("data", []) if isinstance(p, dict) else []
+    return [
+        {
+            "symbol": r["symbol"],
+            "name": r.get("name") or r["symbol"],
+            "exchange": r["exchange"],
+            "type": r["type"],
+        }
+        for r in rows
+        if r.get("exchange") in STOCK_EXCHANGES and r.get("type") in STOCK_TYPES and r.get("symbol")
+    ]
+
+
+async def list_us_etfs(td: TwelveDataProvider) -> list[dict[str, str]]:
+    p = await td._get_json("/etfs", {"country": "United States"}, request_timeout=120.0)
+    rows = p.get("data", []) if isinstance(p, dict) else []
+    return [
+        {
+            "symbol": r["symbol"],
+            "name": r.get("name") or r["symbol"],
+            "exchange": r.get("exchange", ""),
+            "type": "ETF",
+        }
+        for r in rows
+        if r.get("symbol") and r.get("exchange") in ETF_EXCHANGES
+    ]
+
+
+async def list_forex_pairs(td: TwelveDataProvider) -> list[dict[str, str]]:
+    p = await td._get_json("/forex_pairs", {}, request_timeout=120.0)
+    rows = p.get("data", []) if isinstance(p, dict) else []
+    return [
+        {
+            "symbol": r["symbol"],
+            "group": r["currency_group"],
+            "base": r.get("currency_base", ""),
+            "quote": r.get("currency_quote", ""),
+        }
+        for r in rows
+        if r.get("currency_group") in FX_GROUPS and "/" in (r.get("symbol") or "")
+    ]

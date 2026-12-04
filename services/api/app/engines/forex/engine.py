@@ -9,11 +9,15 @@ import pandas as pd
 
 from app.engines.common import indicators as ind
 from app.engines.common.abstention import (
+    NO_EDGE_NOTE,
+    beats_baseline,
     data_quality_score,
     evaluate_abstention,
     event_risk_penalty,
     fx_separation_ok,
     model_confidence,
+    weak_signal_confidence,
+    weak_signal_note,
 )
 from app.engines.common.registry import ModelArtifact
 from app.engines.common.result import EngineResult, accuracy_ref, round_probs, shap_drivers
@@ -215,6 +219,14 @@ def analyze_forex(
     )
     if decision.abstained:
         predicted = "ABSTAIN"
+    elif decision.weak_signal:
+        conf = weak_signal_confidence(conf)
+        conflicts.insert(0, weak_signal_note(probs))
+    if not decision.abstained and model is not None and not beats_baseline(model.validation):
+        # Confidence must reflect the track record: a horizon with no proven edge is LOW.
+        conf = weak_signal_confidence(conf)
+        if NO_EDGE_NOTE not in conflicts:
+            conflicts.append(NO_EDGE_NOTE)
 
     return EngineResult(
         domain=Domain.FOREX,

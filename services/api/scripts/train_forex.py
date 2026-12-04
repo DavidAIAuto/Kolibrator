@@ -18,6 +18,7 @@ from app.engines.common.registry import ModelArtifact, register_and_activate, sa
 from app.engines.common.walkforward import train_walk_forward
 from app.engines.forex import features as F
 from app.engines.forex.engine import completed_bars, model_name_for
+from app.services import universe
 from scripts._common import backfill_bars, fail, report, version_tag
 
 MIN_ROWS = 3000
@@ -27,9 +28,7 @@ async def main(
     horizons: list[str], pairs: list[str] | None, backfill: bool, activate: bool
 ) -> None:
     async with SessionLocal() as s:
-        insts = [
-            i for i in await mrepo.list_instruments(s, "FOREX") if not pairs or i.symbol in pairs
-        ]
+        insts = await universe.core_instruments(s, "FOREX", pairs or None)
         if not insts:
             fail("no FX instruments found (run scripts.seed_instruments first)")
         for horizon in horizons:

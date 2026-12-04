@@ -39,11 +39,20 @@ def provider_catalogue(s: Settings) -> list[ProviderInfo]:
         ProviderInfo(
             "apifootball",
             "API-Football",
-            "Fixtures, stats, lineups",
+            "Injuries & line-ups (optional)",
             True,
             _set(s.apifootball_api_key),
         ),
-        ProviderInfo("oddsapi", "The Odds API", "Bookmaker odds", True, _set(s.odds_api_key)),
+        ProviderInfo(
+            "footballdata",
+            "football-data.co.uk",
+            "Football results, xG, fixtures & odds (free, no key)",
+            True,
+            True,
+        ),
+        ProviderInfo(
+            "oddsapi", "The Odds API", "Fixtures & bookmaker odds", True, _set(s.odds_api_key)
+        ),
         ProviderInfo("fred", "FRED", "Macro series", False, _set(s.fred_api_key)),
         ProviderInfo("anthropic", "Anthropic", "LLM reasoning", True, _set(s.anthropic_api_key)),
         ProviderInfo("openai", "OpenAI", "LLM reasoning", True, _set(s.openai_api_key)),

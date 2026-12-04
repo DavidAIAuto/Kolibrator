@@ -18,7 +18,7 @@ from app.schemas.analysis import (
     SportsAnalyzeRequest,
     StockAnalyzeRequest,
 )
-from app.services import analysis
+from app.services import analysis, universe
 from app.services.analysis import AnalysisOutcome
 
 router = APIRouter(tags=["engines"])
@@ -54,8 +54,20 @@ async def sports_analyze(body: SportsAnalyzeRequest, user: CurrentUser, db: DB) 
 
 @router.get("/instruments", response_model=list[InstrumentOut])
 async def instruments(
-    _: CurrentUser, db: DB, domain: Annotated[str, Query(pattern="^(FOREX|STOCK|SPORTS_LEAGUE)$")]
+    _: CurrentUser,
+    db: DB,
+    domain: Annotated[str, Query(pattern="^(FOREX|STOCK|SPORTS_LEAGUE)$")],
+    q: Annotated[str | None, Query(max_length=40)] = None,
+    limit: Annotated[int, Query(ge=1, le=100)] = 50,
 ) -> list[InstrumentOut]:
+    """Without `q`: the core watchlist (all competitions for SPORTS_LEAGUE). With `q`: a
+    search over the full listing (≈6k stocks, ≈290 FX pairs)."""
+    if q and q.strip():
+        found = await mrepo.search_instruments(db, domain, q, limit)
+    elif domain == "SPORTS_LEAGUE":
+        found = await mrepo.list_instruments(db, domain)
+    else:
+        found = await universe.core_instruments(db, domain)
     return [
         InstrumentOut(
             id=i.id,
@@ -64,7 +76,7 @@ async def instruments(
             display_name=i.display_name,
             asset_class_tier=i.asset_class_tier,
         )
-        for i in await mrepo.list_instruments(db, domain)
+        for i in found
     ]
 
 
@@ -79,6 +91,8 @@ async def fixtures(
             id=r["fixture"].id,
             league=r["league"],
             league_name=r["league_name"],
+            league_country=r["league_country"],
+            league_priority=r["league_priority"],
             home=r["home"],
             away=r["away"],
             kickoff_at=r["fixture"].kickoff_at,
