@@ -9,7 +9,7 @@ KOLIBRATOR: probabilistic predictions for forex, stocks and football, with an LL
 - `apps/web`: Next.js 15 / React 19 / Tailwind 4 frontend (npm)
 - `docker-compose.yml`: TimescaleDB (pg16), Redis, api, worker, web. Config comes from `.env` (template: `.env.example`).
 
-Code comments refer to spec sections (`§1.2`, `§7.1`, …) and to delivery phases. Alerts, paper trading and grading are later phases, so their packages and pages are placeholders (`PhasePlaceholder.tsx`).
+Code comments refer to spec sections (`§1.2`, `§7.1`, …) and to delivery phases. Phase 3 (grading, history replay, performance) is built; alerts/watchlists/settings (Phase 4) and paper trading (Phase 5) pages are still placeholders (`PhasePlaceholder.tsx`).
 
 ## Commands
 
@@ -58,11 +58,13 @@ Single test: `cd services/api && uv run pytest tests/unit/test_devig.py::test_na
 
 **Football data model:** teams from football-data are country-scoped (`FD_<COUNTRY>_<NAME>`) so same-named clubs never share a rating. Fixture natural keys are `af_fixture_id`, `fd_key` or `odds_event_id`; a match seen by two sources is merged (`find_fixture`, `merge_fixture_into`). Odds API names are mapped onto football-data names by `oddsapi.match_team` (strict: aliases, club-type-word guard, leftover-word check, reserve markers); when it cannot decide it returns None rather than guess. Cups (UCL/UEL/UECL/LIB/SAU, `family == "oddsapi"`) are never rating-fitted; the engine forecasts them from the de-vigged bookmaker consensus.
 
+**Grading (`evaluation/grader.py`, `services/grading.py`):** an expired, non-abstained prediction is graded with the *same label definition its model trained on* (forex: the bar after `domain_metrics.reference_bar_open` vs `target_threshold`; stocks: `HORIZON_BARS[h]` completed daily bars after the reference day, recovered from `expires_at`; sports: full-time score). Keep the grader in step if you change `make_labels`/`direction_labels` or how `expires_at` is computed. Bars come from Postgres; at most 3 provider fetches per run. `/performance` aggregates over all owners (no rows exposed) and compares Brier with an in-sample base rate; `/predictions/{id}/replay` serves the stored evidence pack unchanged.
+
 **Abstention policy:** abstain only for real blockers (no model, data quality < 0.65, imminent high-impact event, no distribution). A weak separation is issued as a LOW-confidence "slight lean"; a model whose validation Brier does not beat the base rate also has its confidence capped at LOW (`beats_baseline`).
 
 **AI (`ai/`):** `LLM_PROVIDER` selects OpenAI (`OPENAI_MODEL_NAME`) or Anthropic (`LLM_MODEL_NAME`). Prompts are written for non-experts (no jargon). `service.py` streams chat with read-only tools (`tools.py`) and SSE events. The LLM never produces or changes probabilities. It only receives the read-only `PredictionEvidencePack`. `verifier.py` checks every percentage written next to a probability keyword against the evidence or tool results (±0.2pp). Untraceable numbers trigger a correction prompt. These rules are tested in `tests/guardrails/`.
 
-**Worker:** `workers/settings.py` (ARQ): one core FX pair/timeframe every 5 min plus core stocks after the US close (daily Twelve Data budget), football-data + free Odds API fixtures every 3 h, Odds API odds once a day (cups first), and a daily Dixon-Coles refit (`engines/sports/training.py`).
+**Worker:** `workers/settings.py` (ARQ): one core FX pair/timeframe every 5 min plus core stocks after the US close (daily Twelve Data budget), football-data + free Odds API fixtures every 3 h, Odds API odds once a day (cups first), a daily Dixon-Coles refit (`engines/sports/training.py`), and `grade_predictions` every 15 min.
 
 **Security:** login/registration and AI calls are rate-limited (`core/ratelimit.py`, fail-open on Redis errors); refresh tokens are single-use (jti revoked on rotation and logout); predictions are visible only to their owner or when system-owned (`predictions.visible_to`), including through AI tools. API and web send security headers; the web CSP lives in `next.config.ts`.
 

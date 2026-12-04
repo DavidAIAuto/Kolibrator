@@ -83,3 +83,7 @@ class PredictionListItem(BaseModel):
     freshness: str
     created_at: datetime
     expires_at: datetime
+    # Filled once the prediction has been graded (Phase 3).
+    actual_outcome: str | None = None
+    is_correct: bool | None = None
+    brier_score: float | None = None

@@ -229,6 +229,44 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/predictions/{prediction_id}/replay": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Replay Prediction
+         * @description The stored prediction and evidence exactly as issued (nothing is recomputed), the
+         *     grade if it has one, and the bars around it from the database (no provider calls).
+         */
+        get: operations["replay_prediction_api_v1_predictions__prediction_id__replay_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/performance": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get Performance */
+        get: operations["get_performance_api_v1_performance_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/ai/chat": {
         parameters: {
             query?: never;
@@ -369,6 +407,26 @@ export interface components {
          * @enum {string}
          */
         Domain: "FOREX" | "STOCK" | "SPORTS";
+        /** EvaluationOut */
+        EvaluationOut: {
+            /** Actual Outcome */
+            actual_outcome: string;
+            /** Actual Numeric Value */
+            actual_numeric_value: number | null;
+            /** Is Directional Correct */
+            is_directional_correct: boolean | null;
+            /** Brier Score */
+            brier_score: number | null;
+            /** Log Loss */
+            log_loss: number | null;
+            /** Mae */
+            mae: number | null;
+            /**
+             * Evaluated At
+             * Format: date-time
+             */
+            evaluated_at: string;
+        };
         /** FixtureOut */
         FixtureOut: {
             /**
@@ -400,6 +458,24 @@ export interface components {
             status: string;
             /** Lineup Confirmed */
             lineup_confirmed: boolean;
+        };
+        /** FixtureScore */
+        FixtureScore: {
+            /** Home */
+            home: string;
+            /** Away */
+            away: string;
+            /** Status */
+            status: string;
+            /** Home Score Ft */
+            home_score_ft: number | null;
+            /** Away Score Ft */
+            away_score_ft: number | null;
+            /**
+             * Kickoff At
+             * Format: date-time
+             */
+            kickoff_at: string;
         };
         /** ForexAnalyzeRequest */
         ForexAnalyzeRequest: {
@@ -467,6 +543,47 @@ export interface components {
             email: string;
             /** Password */
             password: string;
+        };
+        /** MetricSummary */
+        MetricSummary: {
+            /** Count */
+            count: number;
+            /** Brier */
+            brier: number | null;
+            /** Base Rate Brier */
+            base_rate_brier: number | null;
+            /** Beats Base Rate */
+            beats_base_rate: boolean | null;
+            /** Log Loss */
+            log_loss: number | null;
+            /** Directional Accuracy */
+            directional_accuracy: number | null;
+            /** Ece */
+            ece: number | null;
+        };
+        /** ModelOption */
+        ModelOption: {
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Label */
+            label: string;
+        };
+        /** PerformanceResponse */
+        PerformanceResponse: {
+            overall: components["schemas"]["MetricSummary"];
+            /** Reliability */
+            reliability: components["schemas"]["ReliabilityBinOut"][];
+            /** Slices */
+            slices: {
+                [key: string]: components["schemas"]["SliceRow"][];
+            };
+            /** Models */
+            models: components["schemas"]["ModelOption"][];
+            /** Pending Grading */
+            pending_grading: number;
         };
         /**
          * PredictionEvidencePack
@@ -560,6 +677,12 @@ export interface components {
              * Format: date-time
              */
             expires_at: string;
+            /** Actual Outcome */
+            actual_outcome?: string | null;
+            /** Is Correct */
+            is_correct?: boolean | null;
+            /** Brier Score */
+            brier_score?: number | null;
         };
         /** PredictionResponse */
         PredictionResponse: {
@@ -640,6 +763,34 @@ export interface components {
              */
             timezone: string;
         };
+        /** ReliabilityBinOut */
+        ReliabilityBinOut: {
+            /** Lower */
+            lower: number;
+            /** Upper */
+            upper: number;
+            /** Count */
+            count: number;
+            /** Mean Confidence */
+            mean_confidence: number | null;
+            /** Accuracy */
+            accuracy: number | null;
+        };
+        /**
+         * ReplayResponse
+         * @description A past prediction exactly as it was issued, plus what happened afterwards.
+         */
+        ReplayResponse: {
+            prediction: components["schemas"]["PredictionResponse"];
+            evaluation: components["schemas"]["EvaluationOut"] | null;
+            chart: components["schemas"]["ChartPayload"] | null;
+            /**
+             * Issued At
+             * Format: date-time
+             */
+            issued_at: string;
+            fixture?: components["schemas"]["FixtureScore"] | null;
+        };
         /** SignalDriver */
         SignalDriver: {
             /** Feature Name */
@@ -655,6 +806,12 @@ export interface components {
             weight: number;
             /** Note */
             note: string;
+        };
+        /** SliceRow */
+        SliceRow: {
+            /** Key */
+            key: string;
+            summary: components["schemas"]["MetricSummary"];
         };
         /** SportsAnalyzeRequest */
         SportsAnalyzeRequest: {
@@ -1068,6 +1225,9 @@ export interface operations {
         parameters: {
             query?: {
                 domain?: string | null;
+                graded?: boolean | null;
+                correct?: boolean | null;
+                include_abstained?: boolean;
                 limit?: number;
                 offset?: number;
             };
@@ -1115,6 +1275,72 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["PredictionResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    replay_prediction_api_v1_predictions__prediction_id__replay_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                prediction_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ReplayResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_performance_api_v1_performance_get: {
+        parameters: {
+            query?: {
+                domain?: string | null;
+                horizon?: string | null;
+                model_id?: string | null;
+                regime?: string | null;
+                since?: string | null;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PerformanceResponse"];
                 };
             };
             /** @description Validation Error */

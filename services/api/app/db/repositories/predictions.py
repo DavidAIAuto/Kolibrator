@@ -7,7 +7,7 @@ from typing import Any
 from sqlalchemy import ColumnElement, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.db.models import Prediction
+from app.db.models import Prediction, PredictionEvaluation
 from app.engines.common.result import EngineResult
 from app.schemas.prediction import (
     AIExplanation,
@@ -103,9 +103,13 @@ async def list_predictions(
     limit: int = 50,
     offset: int = 0,
     include_abstained: bool = True,
-) -> Sequence[Prediction]:
+    graded: bool | None = None,
+    correct: bool | None = None,
+) -> Sequence[tuple[Prediction, PredictionEvaluation | None]]:
+    """Visible predictions, newest first, each with its evaluation when graded."""
     q = (
-        select(Prediction)
+        select(Prediction, PredictionEvaluation)
+        .outerjoin(PredictionEvaluation, PredictionEvaluation.prediction_id == Prediction.id)
         .where(visible_to(user_id))
         .order_by(Prediction.created_at.desc())
         .limit(limit)
@@ -115,7 +119,13 @@ async def list_predictions(
         q = q.where(Prediction.domain == domain)
     if not include_abstained:
         q = q.where(Prediction.abstained.is_(False))
-    return (await session.execute(q)).scalars().all()
+    if graded is True:
+        q = q.where(PredictionEvaluation.id.is_not(None))
+    elif graded is False:
+        q = q.where(PredictionEvaluation.id.is_(None))
+    if correct is not None:
+        q = q.where(PredictionEvaluation.is_directional_correct.is_(correct))
+    return [(p, e) for p, e in (await session.execute(q)).all()]
 
 
 async def set_explanation(session: AsyncSession, p: Prediction, expl: dict[str, Any]) -> None:

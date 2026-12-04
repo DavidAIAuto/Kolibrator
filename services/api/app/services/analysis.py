@@ -46,7 +46,7 @@ class AnalysisOutcome:
     chart: dict[str, Any] | None
 
 
-def _chart(df: pd.DataFrame, n: int = 300) -> list[dict[str, Any]]:
+def chart_bars(df: pd.DataFrame, n: int = 300) -> list[dict[str, Any]]:
     tail = df.tail(n)
     times = pd.DatetimeIndex(tail.index)
     return [
@@ -132,7 +132,7 @@ async def analyze_forex(
         session, result, active.id if active else None, user_id, instrument_id=inst.id
     )
     base = frames.get(horizon, pd.DataFrame())
-    return AnalysisOutcome(result, pred, {"bars": _chart(base)} if not base.empty else None)
+    return AnalysisOutcome(result, pred, {"bars": chart_bars(base)} if not base.empty else None)
 
 
 # ------------------------------------------------------------------ stocks
@@ -200,7 +200,7 @@ async def analyze_stock(
         session, result, active.id if active else None, user_id, instrument_id=inst.id
     )
     return AnalysisOutcome(
-        result, pred, {"bars": _chart(bars.frame, 250)} if not bars.frame.empty else None
+        result, pred, {"bars": chart_bars(bars.frame, 250)} if not bars.frame.empty else None
     )
 
 

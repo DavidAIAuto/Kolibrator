@@ -1,6 +1,6 @@
 "use client";
 
-import { CandlestickSeries, ColorType, createChart, LineStyle, type IChartApi, type UTCTimestamp } from "lightweight-charts";
+import { CandlestickSeries, ColorType, createChart, createSeriesMarkers, LineStyle, type IChartApi, type UTCTimestamp } from "lightweight-charts";
 import { useEffect, useRef } from "react";
 import type { Candle } from "@/lib/api-types";
 
@@ -19,8 +19,27 @@ const LEVEL_STYLE: Record<PriceLevel["kind"], { color: string; style: LineStyle;
   invalidation: { color: "#F59E0B", style: LineStyle.LargeDashed, width: 2 },
 };
 
+/** A labelled point in time (unix seconds), snapped to the bar that contains it. */
+export interface TimeMarker {
+  time: number;
+  label: string;
+  color: string;
+}
+
+const NO_MARKERS: TimeMarker[] = [];
+
 /** Spec §12.2: OHLCV + horizontal S/R lines + 1σ/2σ target range. */
-export function CandlestickChart({ bars, levels = [], height = 380 }: { bars: Candle[]; levels?: PriceLevel[]; height?: number }) {
+export function CandlestickChart({
+  bars,
+  levels = [],
+  markers = NO_MARKERS,
+  height = 380,
+}: {
+  bars: Candle[];
+  levels?: PriceLevel[];
+  markers?: TimeMarker[];
+  height?: number;
+}) {
   const ref = useRef<HTMLDivElement>(null);
   const chartRef = useRef<IChartApi | null>(null);
 
@@ -46,12 +65,21 @@ export function CandlestickChart({ bars, levels = [], height = 380 }: { bars: Ca
       const st = LEVEL_STYLE[lv.kind];
       series.createPriceLine({ price: lv.price, color: st.color, lineStyle: st.style, lineWidth: st.width, axisLabelVisible: true, title: lv.label });
     }
+    if (markers.length && bars.length) {
+      const snap = (t: number) => bars.reduce((best, b) => (b.time <= t ? b.time : best), bars[0].time);
+      createSeriesMarkers(
+        series,
+        markers
+          .map((m) => ({ time: snap(m.time) as UTCTimestamp, position: "aboveBar" as const, shape: "arrowDown" as const, color: m.color, text: m.label }))
+          .sort((a, b) => a.time - b.time),
+      );
+    }
     chart.timeScale().fitContent();
     return () => {
       chart.remove();
       chartRef.current = null;
     };
-  }, [bars, levels, height]);
+  }, [bars, levels, markers, height]);
 
   return <div ref={ref} className="w-full" style={{ height }} />;
 }

@@ -18,7 +18,7 @@ from app.db.repositories import market as mrepo
 from app.db.session import SessionLocal
 from app.engines.sports.training import fit_and_register
 from app.services import data_sync as ds
-from app.services import universe
+from app.services import grading, universe
 
 log = get_logger(__name__)
 
@@ -94,6 +94,14 @@ async def refit_football_ratings(ctx: dict[str, Any]) -> dict[str, Any]:
     return {"version": version, "validated": bool(validation)}
 
 
+async def grade_predictions(ctx: dict[str, Any]) -> dict[str, int]:
+    """Grade expired predictions against what happened (Phase 3)."""
+    async with SessionLocal() as s:
+        out = await grading.grade_due(s)
+    log.info("grade_predictions", **out)
+    return out
+
+
 async def startup(ctx: dict[str, Any]) -> None:
     configure_logging()
     ctx["settings"] = get_settings()
@@ -110,12 +118,14 @@ class WorkerSettings:
         sync_football,
         sync_football_odds,
         refit_football_ratings,
+        grade_predictions,
     ]
     cron_jobs: ClassVar[list[Any]] = [
         cron(sync_market_data, minute=set(range(0, 60, 5)), run_at_startup=False),
         cron(sync_football, hour=set(range(0, 24, 3)), minute={10}, run_at_startup=True),
         cron(sync_football_odds, hour={7}, minute={30}, run_at_startup=False),
         cron(refit_football_ratings, hour={5}, minute={0}, run_at_startup=False),
+        cron(grade_predictions, minute={7, 22, 37, 52}, run_at_startup=True),
     ]
     on_startup = startup
     on_shutdown = shutdown
