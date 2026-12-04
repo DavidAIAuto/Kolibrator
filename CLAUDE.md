@@ -19,6 +19,8 @@ All are in the root `Makefile`. Host targets reach the Docker DB at `localhost:5
 make install            # uv sync (backend deps)
 make infra              # start only db + redis in Docker
 make migrate-host       # alembic upgrade head against the Docker DB
+make migrate            # same, but run inside the api container; `make migrate-sql` prints the SQL
+make psql               # psql shell into the Docker DB (user aether, db aether_quant)
 make seed               # seed the original core instruments
 make universe           # load all ~6.4k US stocks + ETFs, ~290 FX pairs, 42 football competitions
 make api                # uvicorn --reload on :8000 (host)
@@ -37,7 +39,7 @@ make train-forex | train-stocks | train-sports   # train models, write artifacts
 ```
 
 Single test: `cd services/api && uv run pytest tests/unit/test_devig.py::test_name -q`
-`tests/conftest.py` sets a test `JWT_SECRET_KEY`. Tests marked `integration` need Postgres.
+`tests/conftest.py` sets a test `JWT_SECRET_KEY`. Tests marked `integration` (in `tests/integration/`) need Postgres. Running scripts or the API from the host needs `DATABASE_URL`/`REDIS_URL` pointed at localhost. The Makefile targets set them, so copy those env vars when you run a script by hand.
 
 ## Backend architecture (`services/api/app`)
 
