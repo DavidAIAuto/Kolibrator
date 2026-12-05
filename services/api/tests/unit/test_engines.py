@@ -572,3 +572,52 @@ def test_sports_without_edge_falls_back_to_bookmaker_consensus() -> None:
     )
     assert r.domain_metrics.get("forecast_source") == "bookmaker_consensus"
     assert "dixon_coles" not in r.sub_models and "market_devigged" in r.sub_models
+
+
+def test_sports_badge_follows_what_the_forecast_is_built_on() -> None:
+    """A rating forecast is as fresh as its ratings; stale odds next to it are reported
+    separately (odds_freshness) instead of labelling the whole forecast out of date."""
+    from tests.unit.test_dixon_coles import _simulate
+
+    params = dc.fit_dixon_coles(_simulate(seasons=2)[0], xi=0.0)
+    kickoff = datetime(2026, 11, 22, 15, tzinfo=UTC)
+    ctx = FixtureContext("fx3", "EPL", "T10", "T01", "Ten FC", "One FC", kickoff, False)
+    hist = [
+        sf.TeamMatch(t, "X", kickoff - timedelta(days=4 * i + 3), True, 1, 1, 1.2, 1.1)
+        for t in ("T10", "T01")
+        for i in range(8)
+    ]
+    odds = [
+        OddsQuote("pinnacle", s, o) for s, o in (("HOME", 1.70), ("DRAW", 3.90), ("AWAY", 5.20))
+    ]
+    rated = ModelArtifact(
+        "SPORTS",
+        "dixon_coles",
+        "t",
+        [],
+        {"params": {"EPL": params}},
+        {"brier": 0.60, "base_rate_brier": 0.63, "sample_size": 120},
+    )
+    r = analyze_fixture(
+        ctx=ctx,
+        inputs=SportsInputs(hist, odds, home_absences=[], away_absences=[]),
+        model=rated,
+        freshness=FreshnessStatus.STALE,
+        provider_timestamps={},
+        as_of=kickoff - timedelta(hours=30),
+        ratings_freshness=FreshnessStatus.LIVE,
+    )
+    assert r.domain_metrics["forecast_source"] == "dixon_coles_xg"
+    assert r.freshness == FreshnessStatus.LIVE
+    assert r.domain_metrics["odds_freshness"] == "STALE"
+
+    consensus = analyze_fixture(
+        ctx=ctx,
+        inputs=SportsInputs(hist, odds, home_absences=[], away_absences=[]),
+        model=None,
+        freshness=FreshnessStatus.STALE,
+        provider_timestamps={},
+        as_of=kickoff - timedelta(hours=30),
+        ratings_freshness=FreshnessStatus.LIVE,
+    )
+    assert consensus.freshness == FreshnessStatus.STALE  # built on the odds themselves

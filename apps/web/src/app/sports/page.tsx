@@ -2,13 +2,14 @@
 
 import { CalendarClock, Loader2, Search, TrendingUp } from "lucide-react";
 import { useMemo, useState } from "react";
+import { FreshnessBadge } from "@/components/layout/FreshnessBadge";
 import { PageHeader } from "@/components/layout/PageHeader";
 import { AnalysisResult } from "@/components/prediction/AnalysisResult";
 import { KV } from "@/components/prediction/KeyValue";
 import { ProbabilityBar } from "@/components/prediction/ProbabilityBar";
 import { Card, CardHeader } from "@/components/ui/card";
 import { apiJson, ApiError } from "@/lib/api-client";
-import type { AnalyzeResponse, FixtureOut } from "@/lib/api-types";
+import type { AnalyzeResponse, FixtureOut, FreshnessStatus } from "@/lib/api-types";
 import { useApi } from "@/lib/hooks";
 import { bookmakerLabel, MARKET_LABEL, OUTCOME_LABEL, pct } from "@/lib/prediction-view";
 import { cn } from "@/lib/utils";
@@ -172,6 +173,14 @@ export default function SportsPage() {
                   <CardHeader
                     title={<span className="flex items-center gap-2"><TrendingUp className="h-4 w-4 text-bull" /> Model vs bookmakers</span>}
                     subtitle="★ marks a price the model rates at least 4% better than fair (only when data quality is good). Simulation only, not betting advice."
+                    right={
+                      dm.odds_freshness && (
+                        <FreshnessBadge
+                          status={dm.odds_freshness as FreshnessStatus}
+                          timestamp={(res.evidence_pack.provider_timestamps as Record<string, string>).bookmaker_odds ?? null}
+                        />
+                      )
+                    }
                   />
                   {value.length === 0 ? <p className="p-4 text-sm text-muted">No bookmaker prices available for this match yet.</p> : (
                     <div className="overflow-x-auto">

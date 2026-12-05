@@ -238,6 +238,11 @@ def analyze_fixture(
         data_quality=dq.score, horizon="PRE_MATCH", probs=probs or None, extra_block=block
     )
     predicted = "ABSTAIN" if decision.abstained else max(probs, key=lambda k: probs[k])
+    # The badge describes what the forecast is built on: the team ratings for a rating
+    # forecast, the bookmaker prices for a consensus one. The odds' own age is reported
+    # separately (odds_freshness) for the bookmaker comparison.
+    metrics["odds_freshness"] = freshness.value
+    rated = metrics.get("forecast_source") == "dixon_coles_xg"
     return EngineResult(
         domain=Domain.SPORTS,
         asset_label=f"{ctx.home_label} vs {ctx.away_label}",
@@ -245,7 +250,7 @@ def analyze_fixture(
         market_type="1X2",
         as_of=as_of,
         expires_at=ctx.kickoff_at + timedelta(hours=3),
-        freshness=freshness,
+        freshness=ratings_freshness if rated else freshness,
         probabilities=probs,
         predicted_outcome=predicted,
         confidence=conf,
