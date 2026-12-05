@@ -61,6 +61,13 @@ def provider_catalogue(s: Settings) -> list[ProviderInfo]:
         ProviderInfo(
             "oddsapi", "The Odds API", "Fixtures and bookmaker odds", True, _set(s.odds_api_key)
         ),
+        ProviderInfo(
+            "footballdataorg",
+            "football-data.org",
+            "Live football scores",
+            True,
+            _set(s.football_data_org_api_key),
+        ),
         ProviderInfo("fred", "FRED", "Macro series", False, _set(s.fred_api_key)),
         ProviderInfo("anthropic", "Anthropic", "AI explanations", True, _set(s.anthropic_api_key)),
         ProviderInfo("openai", "OpenAI", "AI explanations", True, _set(s.openai_api_key)),

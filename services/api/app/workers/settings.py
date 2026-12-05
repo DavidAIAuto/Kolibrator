@@ -6,6 +6,7 @@ cover only the core universe (app/services/universe.py); any other instrument's 
 fetched when it is analysed.
 """
 
+import contextlib
 from datetime import UTC, datetime
 from typing import Any, ClassVar
 
@@ -21,7 +22,7 @@ from app.db.session import SessionLocal
 from app.engines.sports.training import fit_and_register
 from app.paper_trading import service as paper
 from app.services import data_sync as ds
-from app.services import grading, universe
+from app.services import grading, live, universe
 
 log = get_logger(__name__)
 
@@ -139,6 +140,20 @@ async def mark_paper(ctx: dict[str, Any]) -> dict[str, int]:
     return out
 
 
+async def refresh_live_board(ctx: dict[str, Any]) -> dict[str, int]:
+    """Live goals: make pre-match forecasts for upcoming covered matches and record final
+    scores even when nobody has the live page open."""
+    async with SessionLocal() as s:
+        board = await live.build_board(s)
+    with contextlib.suppress(Exception):
+        await get_redis().set(live.BOARD_KEY, board.model_dump_json(), ex=live.BOARD_TTL_SECONDS)
+    n = {
+        "matches": len(board.matches),
+        "live": sum(m.status in ("LIVE", "HT") for m in board.matches),
+    }
+    return n
+
+
 async def startup(ctx: dict[str, Any]) -> None:
     configure_logging()
     ctx["settings"] = get_settings()
@@ -160,6 +175,7 @@ class WorkerSettings:
         refresh_watched,
         poll_telegram,
         mark_paper,
+        refresh_live_board,
     ]
     cron_jobs: ClassVar[list[Any]] = [
         cron(sync_market_data, minute=set(range(0, 60, 5)), run_at_startup=False),
@@ -172,6 +188,7 @@ class WorkerSettings:
         cron(refresh_watched, minute={14, 44}, run_at_startup=False),
         cron(poll_telegram, minute=set(range(60)), run_at_startup=False),
         cron(mark_paper, minute={4, 19, 34, 49}, run_at_startup=False),
+        cron(refresh_live_board, minute=set(range(1, 60, 10)), run_at_startup=False),
     ]
     on_startup = startup
     on_shutdown = shutdown

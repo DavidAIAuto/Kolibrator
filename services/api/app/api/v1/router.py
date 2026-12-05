@@ -5,6 +5,7 @@ from app.api.v1 import (
     alerts,
     auth,
     engines,
+    live,
     paper,
     performance,
     predictions,
@@ -24,3 +25,4 @@ api_router.include_router(watchlists.router)
 api_router.include_router(alerts.router)
 api_router.include_router(settings.router)
 api_router.include_router(paper.router)
+api_router.include_router(live.router)

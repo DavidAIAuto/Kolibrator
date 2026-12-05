@@ -41,3 +41,6 @@ export type OrderRequest = S["OrderRequest"];
 export type BetQuote = S["BetQuote"];
 export type BetOut = S["BetOut"];
 export type EquityPoint = S["EquityPoint"];
+export type LiveBoardOut = S["LiveBoardOut"];
+export type LiveMatchOut = S["LiveMatchOut"];
+export type LiveForecast = S["LiveForecast"];

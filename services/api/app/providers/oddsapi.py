@@ -143,6 +143,8 @@ TEAM_ALIASES: dict[str, str] = {
     "paris saint germain": "paris sg",
     "inter milan": "inter",
     "fortuna sittard": "for sittard",
+    "nec": "nijmegen",  # official name has no city (football-data.org: "NEC")
+    "az": "az alkmaar",
     "cercle brugge ksv": "cercle brugge",
     "vitoria": "guimaraes",
     "levadiakos": "levadeiakos",

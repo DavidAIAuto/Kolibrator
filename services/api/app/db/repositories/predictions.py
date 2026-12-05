@@ -131,3 +131,20 @@ async def list_predictions(
 async def set_explanation(session: AsyncSession, p: Prediction, expl: dict[str, Any]) -> None:
     p.ai_explanation_json = expl
     await session.flush()
+
+
+async def latest_system_forecasts(
+    session: AsyncSession, fixture_ids: Sequence[uuid.UUID]
+) -> dict[uuid.UUID, Prediction]:
+    """Newest system-made (ownerless) forecast per fixture, for the public live page: users'
+    own forecasts are never exposed there."""
+    if not fixture_ids:
+        return {}
+    q = (
+        select(Prediction)
+        .where(Prediction.fixture_id.in_(list(fixture_ids)), Prediction.user_id.is_(None))
+        .distinct(Prediction.fixture_id)
+        .order_by(Prediction.fixture_id, Prediction.created_at.desc())
+    )
+    rows = (await session.execute(q)).scalars().all()
+    return {p.fixture_id: p for p in rows if p.fixture_id is not None}

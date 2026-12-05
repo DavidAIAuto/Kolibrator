@@ -55,6 +55,8 @@ class Settings(BaseSettings):
     massive_api_key: SecretStr | None = None
     apifootball_api_key: SecretStr | None = None
     odds_api_key: SecretStr | None = None
+    # football-data.org (free key): live and today's scores for the live goals page.
+    football_data_org_api_key: SecretStr | None = None
     fred_api_key: SecretStr | None = None
 
     # Notifications
@@ -71,6 +73,7 @@ class Settings(BaseSettings):
         "massive_api_key",
         "apifootball_api_key",
         "odds_api_key",
+        "football_data_org_api_key",
         "fred_api_key",
         "resend_api_key",
         "telegram_bot_token",

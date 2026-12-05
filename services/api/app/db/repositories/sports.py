@@ -415,3 +415,23 @@ async def latest_odds(
             (r.bookmaker, r.selection), OddsQuote(r.bookmaker, r.selection, r.decimal_odds)
         )
     return list(seen.values()), newest
+
+
+async def fixtures_for_live(
+    session: AsyncSession, league_symbols: Sequence[str], start: datetime, end: datetime
+) -> Sequence[tuple[SportsFixture, str, str, str]]:
+    """(fixture, league symbol, home name, away name) kicking off in [start, end] in the given
+    leagues: the candidates live-score matches are linked to."""
+    H, A, L = aliased(Instrument), aliased(Instrument), aliased(Instrument)
+    q = (
+        select(SportsFixture, L.symbol, H.display_name, A.display_name)
+        .join(L, L.id == SportsFixture.league_id)
+        .join(H, H.id == SportsFixture.home_team_id)
+        .join(A, A.id == SportsFixture.away_team_id)
+        .where(
+            L.symbol.in_(list(league_symbols)),
+            SportsFixture.kickoff_at >= start,
+            SportsFixture.kickoff_at <= end,
+        )
+    )
+    return [(f, ls, h, a) for f, ls, h, a in (await session.execute(q)).all()]

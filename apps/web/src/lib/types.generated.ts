@@ -656,6 +656,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/live/football": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Football Board */
+        get: operations["football_board_api_v1_live_football_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/health": {
         parameters: {
             query?: never;
@@ -1096,6 +1113,75 @@ export interface components {
              * Format: date-time
              */
             created_at: string;
+        };
+        /** LiveBoardOut */
+        LiveBoardOut: {
+            /** Available */
+            available: boolean;
+            /** Stale */
+            stale: boolean;
+            /**
+             * Updated At
+             * Format: date-time
+             */
+            updated_at: string;
+            /** Matches */
+            matches: components["schemas"]["LiveMatchOut"][];
+        };
+        /**
+         * LiveForecast
+         * @description The model's pre-match forecast (system-made, issued before kick-off).
+         */
+        LiveForecast: {
+            /** Outcome */
+            outcome: string;
+            /** Probabilities */
+            probabilities: {
+                [key: string]: number;
+            };
+            /** Confidence Label */
+            confidence_label: string;
+            /**
+             * Issued At
+             * Format: date-time
+             */
+            issued_at: string;
+        };
+        /** LiveMatchOut */
+        LiveMatchOut: {
+            /** Id */
+            id: number;
+            /** Competition Code */
+            competition_code: string;
+            /** Competition */
+            competition: string;
+            /** Home */
+            home: string;
+            /** Away */
+            away: string;
+            /**
+             * Kickoff At
+             * Format: date-time
+             */
+            kickoff_at: string;
+            /**
+             * Status
+             * @enum {string}
+             */
+            status: "LIVE" | "HT" | "FT" | "UPCOMING" | "POSTPONED" | "SUSPENDED" | "CANCELLED";
+            /** Home Score */
+            home_score: number | null;
+            /** Away Score */
+            away_score: number | null;
+            /** Ht Home */
+            ht_home: number | null;
+            /** Ht Away */
+            ht_away: number | null;
+            forecast: components["schemas"]["LiveForecast"] | null;
+            /** Forecast Note */
+            forecast_note: string | null;
+            /** Verdict */
+            verdict: ("ON_TRACK" | "OFF_TRACK" | "RIGHT" | "WRONG") | null;
         };
         /** LoginRequest */
         LoginRequest: {
@@ -3035,6 +3121,26 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    football_board_api_v1_live_football_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LiveBoardOut"];
                 };
             };
         };
