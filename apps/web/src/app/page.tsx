@@ -16,11 +16,6 @@ const DOMAINS: { title: string; key: string; icon: LucideIcon; providers: string
   { title: "Sports", key: "SPORTS", icon: Trophy, providers: ["footballdata", "oddsapi"], scope: "Pre-match · 40+ football leagues and cups" },
 ];
 
-function providerState(p: ProviderStatus): string {
-  if (p.circuit_open) return "Temporarily unavailable";
-  return p.last_success_at ? "Working" : "Waiting for first update";
-}
-
 export default function OverviewPage() {
   const [providers, setProviders] = useState<ProviderStatus[] | null>(null);
   const [preds, setPreds] = useState<PredictionListItem[]>([]);
@@ -50,7 +45,7 @@ export default function OverviewPage() {
     <>
       <PageHeader
         title="Overview"
-        description="Your current forecasts at a glance, and whether the market and sports data behind them is up to date."
+        description="Your current forecasts at a glance."
         right={
           <Button variant="outline" size="sm" onClick={load} disabled={loading}>
             <RefreshCw className={cn("h-3.5 w-3.5", loading && "animate-spin")} />
@@ -96,22 +91,6 @@ export default function OverviewPage() {
         })}
       </div>
 
-      <Card className="mt-6">
-        <CardHeader title="Data sources" subtitle="Where the prices, results and odds come from, and when each last updated" />
-        <div className="divide-y divide-border">
-          {!providers && !error && <p className="px-4 py-6 text-sm text-muted">Loading…</p>}
-          {providers?.map((p) => (
-            <div key={p.name} className="flex flex-wrap items-center gap-3 px-4 py-3">
-              <div className="min-w-0 flex-1">
-                <p className="text-sm font-medium">{p.label}</p>
-                <p className="text-xs text-muted">{p.category}</p>
-              </div>
-              <span className="text-xs text-muted">{providerState(p)}</span>
-              <FreshnessBadge status={p.freshness} timestamp={p.last_success_at} />
-            </div>
-          ))}
-        </div>
-      </Card>
     </>
   );
 }
