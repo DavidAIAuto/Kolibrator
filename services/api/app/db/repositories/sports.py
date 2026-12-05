@@ -148,6 +148,19 @@ async def fixture_keys(session: AsyncSession, league_id: uuid.UUID) -> dict[str,
     return {k: fid for k, fid in rows.all()}
 
 
+async def final_fixture_keys(session: AsyncSession, league_id: uuid.UUID) -> set[str]:
+    """fd_keys of this league's matches that already have a final result: one query, so a
+    sync can skip them without a round trip per match (seasons hold thousands of rows)."""
+    rows = await session.execute(
+        select(SportsFixture.metadata_json["fd_key"].astext).where(
+            SportsFixture.league_id == league_id,
+            SportsFixture.metadata_json.has_key("fd_key"),
+            SportsFixture.status == "FT",
+        )
+    )
+    return {k for (k,) in rows.all()}
+
+
 async def fd_teams(session: AsyncSession, country: str | None = None) -> dict[str, uuid.UUID]:
     """{display name: id} of football-data teams, optionally one country's."""
     q = select(Instrument.display_name, Instrument.id).where(

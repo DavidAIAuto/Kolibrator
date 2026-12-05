@@ -362,15 +362,11 @@ async def sync_footballdata(
             log.info("fd_results_failed", league=lg.code, reason=str(exc))
             finished = []
         since = now - timedelta(days=FD_HISTORY_DAYS)
+        final = await srepo.final_fixture_keys(session, league.id)
         stats_rows: list[dict[str, Any]] = []
         for m in finished:
-            if m.kickoff_at < since:
-                continue
-            fid = known.get(m.natural_key)
-            if fid is not None:
-                fx = await session.get(SportsFixture, fid)
-                if fx is not None and fx.status == "FT":
-                    continue  # already final
+            if m.kickoff_at < since or m.natural_key in final:
+                continue  # too old, or already stored with its final result
             hid, aid = await team(m.home), await team(m.away)
             fid = await srepo.upsert_fixture(session, _fd_fixture_row(league, m, hid, aid))
             known[m.natural_key] = fid
