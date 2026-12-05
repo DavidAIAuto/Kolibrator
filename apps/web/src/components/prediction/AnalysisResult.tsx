@@ -1,6 +1,7 @@
 "use client";
 
-import { Clock, Database, Scale } from "lucide-react";
+import { Clock, Database, Scale, Wallet } from "lucide-react";
+import Link from "next/link";
 import type { ReactNode } from "react";
 import { AIChatDrawer } from "@/components/ai/AIChatDrawer";
 import { Card } from "@/components/ui/card";
@@ -11,9 +12,28 @@ import { EvidenceSections } from "./EvidenceSections";
 import { ExplanationCard } from "./ExplanationCard";
 import { FourMetricsGrid } from "./FourMetricsGrid";
 
+/** Link that opens the paper-trading ticket pre-filled from this forecast. */
+function paperHref(res: AnalyzeResponse): { href: string; label: string } | null {
+  const pid = res.prediction?.id;
+  const pack = res.evidence_pack;
+  if (!pid || pack.abstained) return null;
+  if (pack.domain === "SPORTS") return { href: `/paper-trading?bet=${pid}`, label: "Paper bet" };
+  const side = res.predicted_outcome === "UP" ? "BUY" : res.predicted_outcome === "DOWN" ? "SELL" : null;
+  const dm = pack.domain_metrics as Record<string, unknown>;
+  const symbol = typeof dm.symbol === "string" ? dm.symbol : pack.asset_label;
+  if (!side) return null;
+  const q = new URLSearchParams({ domain: pack.domain, symbol, side, prediction: pid });
+  if (typeof dm.invalidation_level === "number") q.set("sl", String(dm.invalidation_level));
+  const rg = res.prediction?.expected_range;
+  const tp = side === "BUY" ? rg?.upper_1sigma : rg?.lower_1sigma;
+  if (typeof tp === "number") q.set("tp", String(tp));
+  return { href: `/paper-trading?${q.toString()}`, label: "Paper trade this" };
+}
+
 export function AnalysisResult({ res, children }: { res: AnalyzeResponse; children?: ReactNode }) {
   const view = toView(res.evidence_pack, res.predicted_outcome, res.expires_at, res.prediction);
   const pid = res.prediction?.id;
+  const paper = paperHref(res);
   return (
     <div className="space-y-4">
       {view.abstained && <AbstentionBanner reason={view.abstentionReason} />}
@@ -38,6 +58,11 @@ export function AnalysisResult({ res, children }: { res: AnalyzeResponse; childr
             {res.persisted ? "Saved to your prediction history" : "Not saved (no tested model for this market yet)"}
           </span>
           <div className="flex-1" />
+          {paper && (
+            <Link href={paper.href} className="flex items-center gap-1 rounded-md border border-border px-2.5 py-1 text-xs text-fg hover:bg-surface-hover">
+              <Wallet className="h-3.5 w-3.5" /> {paper.label}
+            </Link>
+          )}
           {pid && <AIChatDrawer predictionId={pid} />}
         </div>
       </Card>

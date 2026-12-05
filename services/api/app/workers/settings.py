@@ -19,6 +19,7 @@ from app.core.redis import get_redis
 from app.db.repositories import market as mrepo
 from app.db.session import SessionLocal
 from app.engines.sports.training import fit_and_register
+from app.paper_trading import service as paper
 from app.services import data_sync as ds
 from app.services import grading, universe
 
@@ -129,6 +130,15 @@ async def poll_telegram(ctx: dict[str, Any]) -> dict[str, int]:
     return out
 
 
+async def mark_paper(ctx: dict[str, Any]) -> dict[str, int]:
+    """Fill limit orders, trigger stop-losses / take-profits and settle bets (Phase 5)."""
+    async with SessionLocal() as s:
+        out = await paper.mark_paper(s)
+    if any(v for k, v in out.items() if k != "fetched"):
+        log.info("mark_paper", **out)
+    return out
+
+
 async def startup(ctx: dict[str, Any]) -> None:
     configure_logging()
     ctx["settings"] = get_settings()
@@ -149,6 +159,7 @@ class WorkerSettings:
         evaluate_alerts,
         refresh_watched,
         poll_telegram,
+        mark_paper,
     ]
     cron_jobs: ClassVar[list[Any]] = [
         cron(sync_market_data, minute=set(range(0, 60, 5)), run_at_startup=False),
@@ -160,6 +171,7 @@ class WorkerSettings:
         cron(evaluate_alerts, minute=set(range(2, 60, 5)), run_at_startup=False),
         cron(refresh_watched, minute={14, 44}, run_at_startup=False),
         cron(poll_telegram, minute=set(range(60)), run_at_startup=False),
+        cron(mark_paper, minute={4, 19, 34, 49}, run_at_startup=False),
     ]
     on_startup = startup
     on_shutdown = shutdown

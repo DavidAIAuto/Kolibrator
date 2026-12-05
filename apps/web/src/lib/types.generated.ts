@@ -529,6 +529,133 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/paper/portfolios": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List Portfolios */
+        get: operations["list_portfolios_api_v1_paper_portfolios_get"];
+        put?: never;
+        /** Create Portfolio */
+        post: operations["create_portfolio_api_v1_paper_portfolios_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/paper/portfolios/{portfolio_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get Portfolio */
+        get: operations["get_portfolio_api_v1_paper_portfolios__portfolio_id__get"];
+        put?: never;
+        post?: never;
+        /** Delete Portfolio */
+        delete: operations["delete_portfolio_api_v1_paper_portfolios__portfolio_id__delete"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/paper/portfolios/{portfolio_id}/orders/preview": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Preview Order
+         * @description Costs and margin for an order, from the stored price (no provider call).
+         */
+        post: operations["preview_order_api_v1_paper_portfolios__portfolio_id__orders_preview_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/paper/portfolios/{portfolio_id}/orders": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Place Order */
+        post: operations["place_order_api_v1_paper_portfolios__portfolio_id__orders_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/paper/orders/{order_id}/close": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Close Order
+         * @description Close an open position at the current price, or cancel an unfilled limit order.
+         */
+        post: operations["close_order_api_v1_paper_orders__order_id__close_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/paper/portfolios/{portfolio_id}/bets/quote": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Quote Bet */
+        post: operations["quote_bet_api_v1_paper_portfolios__portfolio_id__bets_quote_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/paper/portfolios/{portfolio_id}/bets": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Place Bet */
+        post: operations["place_bet_api_v1_paper_portfolios__portfolio_id__bets_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/health": {
         parameters: {
             query?: never;
@@ -622,6 +749,117 @@ export interface components {
             expires_at: string;
             chart?: components["schemas"]["ChartPayload"] | null;
         };
+        /** BetOut */
+        BetOut: {
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Fixture */
+            fixture: string;
+            /**
+             * Kickoff At
+             * Format: date-time
+             */
+            kickoff_at: string;
+            /** Selection */
+            selection: string;
+            /** Bookmaker */
+            bookmaker: string;
+            /** Odds Taken */
+            odds_taken: number;
+            /** Model Probability */
+            model_probability: number;
+            /** Ev Pct At Placement */
+            ev_pct_at_placement: number;
+            /** Stake Amount */
+            stake_amount: number;
+            /** Closing Sharp Odds */
+            closing_sharp_odds: number | null;
+            /** Clv Pct */
+            clv_pct: number | null;
+            /** Payout */
+            payout: number | null;
+            /** Status */
+            status: string;
+            /**
+             * Placed At
+             * Format: date-time
+             */
+            placed_at: string;
+            /** Settled At */
+            settled_at: string | null;
+            /** Score */
+            score: string | null;
+        };
+        /** BetQuote */
+        BetQuote: {
+            /** Fixture */
+            fixture: string;
+            /**
+             * Kickoff At
+             * Format: date-time
+             */
+            kickoff_at: string;
+            /** Selection */
+            selection: string;
+            /** Bookmaker */
+            bookmaker: string;
+            /** Odds */
+            odds: number;
+            /** Model Probability */
+            model_probability: number;
+            /** Ev Pct */
+            ev_pct: number;
+            /** Suggested Stake */
+            suggested_stake: number;
+            /** Max Stake */
+            max_stake: number;
+            /** Bankroll */
+            bankroll: number;
+            /** Books */
+            books: components["schemas"]["BookPrice"][];
+        };
+        /** BetQuoteRequest */
+        BetQuoteRequest: {
+            /**
+             * Prediction Id
+             * Format: uuid
+             */
+            prediction_id: string;
+            /**
+             * Selection
+             * @enum {string}
+             */
+            selection: "HOME" | "DRAW" | "AWAY";
+            /** Bookmaker */
+            bookmaker?: string | null;
+        };
+        /** BetRequest */
+        BetRequest: {
+            /**
+             * Prediction Id
+             * Format: uuid
+             */
+            prediction_id: string;
+            /**
+             * Selection
+             * @enum {string}
+             */
+            selection: "HOME" | "DRAW" | "AWAY";
+            /** Bookmaker */
+            bookmaker: string;
+            /** Stake */
+            stake: number;
+        };
+        /** BookPrice */
+        BookPrice: {
+            /** Bookmaker */
+            bookmaker: string;
+            /** Odds */
+            odds: number;
+        };
         /** Candle */
         Candle: {
             /** Time */
@@ -676,6 +914,16 @@ export interface components {
          * @enum {string}
          */
         Domain: "FOREX" | "STOCK" | "SPORTS";
+        /** EquityPoint */
+        EquityPoint: {
+            /**
+             * Time
+             * Format: date-time
+             */
+            time: string;
+            /** Equity */
+            equity: number;
+        };
         /** EvaluationOut */
         EvaluationOut: {
             /** Actual Outcome */
@@ -886,6 +1134,120 @@ export interface components {
             /** Label */
             label: string;
         };
+        /** OrderOut */
+        OrderOut: {
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Domain */
+            domain: string;
+            /** Symbol */
+            symbol: string;
+            /** Display Name */
+            display_name: string;
+            /** Side */
+            side: string;
+            /** Order Type */
+            order_type: string;
+            /** Quantity */
+            quantity: number;
+            /** Limit Price */
+            limit_price: number | null;
+            /** Entry Price */
+            entry_price: number | null;
+            /** Stop Loss */
+            stop_loss: number | null;
+            /** Take Profit */
+            take_profit: number | null;
+            /** Spread Cost */
+            spread_cost: number;
+            /** Slippage Cost */
+            slippage_cost: number;
+            /** Commission Cost */
+            commission_cost: number;
+            /** Exit Price */
+            exit_price: number | null;
+            /** Realized Pnl */
+            realized_pnl: number | null;
+            /** Mark Price */
+            mark_price: number | null;
+            /** Unrealized Pnl */
+            unrealized_pnl: number | null;
+            /** Status */
+            status: string;
+            /**
+             * Opened At
+             * Format: date-time
+             */
+            opened_at: string;
+            /** Closed At */
+            closed_at: string | null;
+            /** Prediction Id */
+            prediction_id: string | null;
+        };
+        /** OrderPreview */
+        OrderPreview: {
+            /** Symbol */
+            symbol: string;
+            /** Mid */
+            mid: number;
+            /**
+             * Price Time
+             * Format: date-time
+             */
+            price_time: string;
+            /** Fill Price */
+            fill_price: number;
+            /** Spread Cost */
+            spread_cost: number;
+            /** Slippage Cost */
+            slippage_cost: number;
+            /** Commission */
+            commission: number;
+            /** Notional Usd */
+            notional_usd: number;
+            /** Margin Required Usd */
+            margin_required_usd: number;
+            /** Margin Available Usd */
+            margin_available_usd: number;
+            /** Ok */
+            ok: boolean;
+            /** Problem */
+            problem?: string | null;
+        };
+        /** OrderRequest */
+        OrderRequest: {
+            /**
+             * Domain
+             * @enum {string}
+             */
+            domain: "FOREX" | "STOCK";
+            /** Symbol */
+            symbol: string;
+            /**
+             * Side
+             * @enum {string}
+             */
+            side: "BUY" | "SELL";
+            /**
+             * Order Type
+             * @default MARKET
+             * @enum {string}
+             */
+            order_type: "MARKET" | "LIMIT";
+            /** Quantity */
+            quantity: number;
+            /** Limit Price */
+            limit_price?: number | null;
+            /** Stop Loss */
+            stop_loss?: number | null;
+            /** Take Profit */
+            take_profit?: number | null;
+            /** Prediction Id */
+            prediction_id?: string | null;
+        };
         /** PerformanceResponse */
         PerformanceResponse: {
             overall: components["schemas"]["MetricSummary"];
@@ -899,6 +1261,65 @@ export interface components {
             models: components["schemas"]["ModelOption"][];
             /** Pending Grading */
             pending_grading: number;
+        };
+        /** PortfolioCreate */
+        PortfolioCreate: {
+            /** Name */
+            name: string;
+            /**
+             * Domain Group
+             * @default TRADING
+             * @enum {string}
+             */
+            domain_group: "TRADING" | "SPORTS";
+            /**
+             * Starting Capital
+             * @default 10000
+             */
+            starting_capital: number;
+        };
+        /** PortfolioDetail */
+        PortfolioDetail: {
+            summary: components["schemas"]["PortfolioSummary"];
+            /** Orders */
+            orders: components["schemas"]["OrderOut"][];
+            /** Bets */
+            bets: components["schemas"]["BetOut"][];
+            /** Equity */
+            equity: components["schemas"]["EquityPoint"][];
+        };
+        /** PortfolioSummary */
+        PortfolioSummary: {
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Name */
+            name: string;
+            /** Domain Group */
+            domain_group: string;
+            /** Currency */
+            currency: string;
+            /** Starting Capital */
+            starting_capital: number;
+            /** Cash */
+            cash: number;
+            /** Equity */
+            equity: number;
+            /** Realized Pnl */
+            realized_pnl: number;
+            /** Unrealized Pnl */
+            unrealized_pnl: number;
+            /** Open Positions */
+            open_positions: number;
+            /** Pending Bets */
+            pending_bets: number;
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
         };
         /**
          * PredictionEvidencePack
@@ -2321,6 +2742,290 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ChannelTestResult"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    list_portfolios_api_v1_paper_portfolios_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PortfolioSummary"][];
+                };
+            };
+        };
+    };
+    create_portfolio_api_v1_paper_portfolios_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PortfolioCreate"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PortfolioSummary"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_portfolio_api_v1_paper_portfolios__portfolio_id__get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                portfolio_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PortfolioDetail"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    delete_portfolio_api_v1_paper_portfolios__portfolio_id__delete: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                portfolio_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    preview_order_api_v1_paper_portfolios__portfolio_id__orders_preview_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                portfolio_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["OrderRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OrderPreview"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    place_order_api_v1_paper_portfolios__portfolio_id__orders_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                portfolio_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["OrderRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OrderOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    close_order_api_v1_paper_orders__order_id__close_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                order_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OrderOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    quote_bet_api_v1_paper_portfolios__portfolio_id__bets_quote_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                portfolio_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["BetQuoteRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BetQuote"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    place_bet_api_v1_paper_portfolios__portfolio_id__bets_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                portfolio_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["BetRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BetOut"];
                 };
             };
             /** @description Validation Error */
