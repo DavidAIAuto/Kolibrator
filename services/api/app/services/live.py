@@ -21,6 +21,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.config import get_settings
 from app.core.logging import get_logger
+from app.core.redis import get_redis
 from app.db.models import SportsFixture
 from app.db.repositories import predictions as prepo
 from app.db.repositories import sports as srepo
@@ -52,6 +53,49 @@ class FixtureRef:
     away: str
     kickoff_at: datetime
     status: str
+
+
+HALF = 45
+# Without an observed restart: 15 min break plus about 2 min of first-half stoppage time.
+ASSUMED_BREAK_MIN = 17
+SECOND_HALF_KEY = "aq:live:2h:{id}"
+SEEN_HT_KEY = "aq:live:ht:{id}"
+
+
+def estimate_clock(
+    status: str, kickoff: datetime, now: datetime, second_half_start: datetime | None
+) -> str | None:
+    """Approximate match clock for a match in play; None otherwise."""
+    if status == "HT":
+        return "HT"
+    if status != "LIVE":
+        return None
+    elapsed = int((now - kickoff).total_seconds() // 60)
+    if second_half_start is None and elapsed <= HALF + ASSUMED_BREAK_MIN:
+        # Still in play before the usual restart time: first half (or its stoppage time).
+        return f"~{max(elapsed, 1)}'" if elapsed <= HALF else "45+'"
+    if second_half_start is not None:
+        minute = HALF + 1 + int((now - second_half_start).total_seconds() // 60)
+    else:
+        minute = max(elapsed - ASSUMED_BREAK_MIN, HALF + 1)
+    return "90+'" if minute > 90 else f"~{minute}'"
+
+
+async def _second_half_start(redis: Redis, m: LiveMatch, now: datetime) -> datetime | None:
+    """Remember when a match is first seen back in play after half-time."""
+    try:
+        if m.status == "HT":
+            await redis.set(SEEN_HT_KEY.format(id=m.ext_id), "1", ex=4 * 3600)
+            return None
+        if m.status != "LIVE":
+            return None
+        key = SECOND_HALF_KEY.format(id=m.ext_id)
+        if await redis.exists(SEEN_HT_KEY.format(id=m.ext_id)):
+            await redis.set(key, now.isoformat(), ex=4 * 3600, nx=True)
+        raw = await redis.get(key)
+        return datetime.fromisoformat(raw) if raw else None
+    except Exception:  # Redis down: fall back to the assumed break length
+        return None
 
 
 def outcome_of(home: int, away: int) -> str:
@@ -170,6 +214,7 @@ async def build_board(session: AsyncSession, now: datetime | None = None) -> Liv
             session, [r.id for r in linked.values() if r is not None]
         )
 
+    redis = get_redis()
     out: list[LiveMatchOut] = []
     for m in matches:
         ref = linked[m.ext_id]
@@ -200,6 +245,9 @@ async def build_board(session: AsyncSession, now: datetime | None = None) -> Liv
                 away=m.away,
                 kickoff_at=m.kickoff_at,
                 status=m.status,
+                clock=estimate_clock(
+                    m.status, m.kickoff_at, now, await _second_half_start(redis, m, now)
+                ),
                 home_score=m.home_score,
                 away_score=m.away_score,
                 ht_home=m.ht_home,

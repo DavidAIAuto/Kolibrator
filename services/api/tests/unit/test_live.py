@@ -213,3 +213,40 @@ def test_live_endpoint_is_public(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(live_api.ratelimit, "hit", no_limit)
     r = TestClient(app).get("/api/v1/live/football")  # no Authorization header
     assert r.status_code == 200 and r.json()["available"] is True
+
+
+@pytest.mark.parametrize(
+    ("status", "elapsed", "restart_ago", "expected"),
+    [
+        ("LIVE", 0, None, "~1'"),
+        ("LIVE", 23, None, "~23'"),
+        ("LIVE", 47, None, "45+'"),  # first-half stoppage time
+        ("LIVE", 60, None, "45+'"),  # restart not seen yet, still before the usual restart
+        ("HT", 50, None, "HT"),
+        ("LIVE", 70, 8, "~54'"),  # restart seen 8 min ago → 45 + 1 + 8
+        ("LIVE", 84, None, "~67'"),  # restart missed: assume a 17-min break
+        ("LIVE", 120, 50, "90+'"),
+        ("FT", 120, None, None),
+        ("UPCOMING", -10, None, None),
+    ],
+)
+def test_estimated_clock(
+    status: str, elapsed: int, restart_ago: int | None, expected: str | None
+) -> None:
+    now = KO + timedelta(minutes=elapsed)
+    restart = now - timedelta(minutes=restart_ago) if restart_ago is not None else None
+    assert live.estimate_clock(status, KO, now, restart) == expected
+
+
+async def test_second_half_start_recorded_after_half_time() -> None:
+    from fakeredis.aioredis import FakeRedis
+
+    r = FakeRedis(decode_responses=True)
+    first = LiveMatch(7, "PL", "x", "A", "B", KO, "LIVE", None, 0, 0, None, None)
+    assert await live._second_half_start(r, first, KO + timedelta(minutes=20)) is None
+    ht = LiveMatch(7, "PL", "x", "A", "B", KO, "HT", None, 0, 0, 0, 0)
+    await live._second_half_start(r, ht, KO + timedelta(minutes=50))
+    restart_at = KO + timedelta(minutes=63)
+    assert await live._second_half_start(r, first, restart_at) == restart_at
+    # Later observations keep the first restart time.
+    assert await live._second_half_start(r, first, restart_at + timedelta(minutes=10)) == restart_at

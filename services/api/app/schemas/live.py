@@ -26,6 +26,9 @@ class LiveMatchOut(BaseModel):
     away: str
     kickoff_at: datetime
     status: LiveStatus
+    # Estimated match clock ("~23'", "45+'", "~67'", "90+'"). The free feed has no clock,
+    # so it is worked out from kick-off and the end of half-time: approximate by design.
+    clock: str | None = None
     home_score: int | None
     away_score: int | None
     ht_home: int | None

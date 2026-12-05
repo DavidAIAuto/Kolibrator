@@ -1169,6 +1169,8 @@ export interface components {
              * @enum {string}
              */
             status: "LIVE" | "HT" | "FT" | "UPCOMING" | "POSTPONED" | "SUSPENDED" | "CANCELLED";
+            /** Clock */
+            clock?: string | null;
             /** Home Score */
             home_score: number | null;
             /** Away Score */

@@ -28,6 +28,7 @@ function StatusChip({ m, tz }: { m: LiveMatchOut; tz?: string | null }) {
     return (
       <span className="flex items-center gap-1.5 text-xs font-semibold text-bear">
         <span className="h-2 w-2 animate-pulse rounded-full bg-bear" /> Live
+        {m.clock && <span className="num font-medium text-fg">{m.clock}</span>}
       </span>
     );
   if (m.status === "HT") return <span className="text-xs font-semibold text-warn">Half-time</span>;
@@ -213,8 +214,9 @@ export default function LivePage() {
 
           <p className="mt-4 flex items-start gap-1.5 text-xs text-muted">
             <Info className="mt-0.5 h-3.5 w-3.5 shrink-0" />
-            Scores come from a free live feed and can lag a few minutes behind the TV. Forecasts are made before kick-off and never
-            change during the match. <Clock className="ml-1 mt-0.5 h-3.5 w-3.5 shrink-0" /> The page refreshes itself every 30 seconds.
+            Scores come from a free live feed and can lag a few minutes behind the TV. The minute (~67&apos;) is estimated from the
+            kick-off and the end of half-time, so it can be a few minutes off the referee&apos;s clock. Forecasts are made before kick-off
+            and never change during the match. <Clock className="ml-1 mt-0.5 h-3.5 w-3.5 shrink-0" /> The page refreshes itself every 30 seconds.
           </p>
         </>
       )}
