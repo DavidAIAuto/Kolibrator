@@ -5,6 +5,7 @@ from fastapi import APIRouter, Depends, Query
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.deps import CurrentUser
+from app.core import ratelimit
 from app.db.repositories import market as mrepo
 from app.db.repositories import predictions as prepo
 from app.db.repositories import sports as srepo
@@ -24,6 +25,14 @@ from app.services.analysis import AnalysisOutcome
 router = APIRouter(tags=["engines"])
 DB = Annotated[AsyncSession, Depends(get_db)]
 
+# Market analyses fetch bars from Twelve Data (shared 8/min, 800/day budget) and run the
+# models; this keeps one account from exhausting the budget for everyone.
+ANALYSES_PER_USER = (40, 3600)
+
+
+async def _limit(user_id: object) -> None:
+    await ratelimit.hit(f"aq:analyze:{user_id}", ANALYSES_PER_USER, what="analyses")
+
 
 def _response(o: AnalysisOutcome) -> AnalyzeResponse:
     return AnalyzeResponse(
@@ -39,16 +48,19 @@ def _response(o: AnalysisOutcome) -> AnalyzeResponse:
 
 @router.post("/engines/forex/analyze", response_model=AnalyzeResponse)
 async def forex_analyze(body: ForexAnalyzeRequest, user: CurrentUser, db: DB) -> AnalyzeResponse:
+    await _limit(user.id)
     return _response(await analysis.analyze_forex(db, body.symbol, body.horizon, user.id))
 
 
 @router.post("/engines/stocks/analyze", response_model=AnalyzeResponse)
 async def stocks_analyze(body: StockAnalyzeRequest, user: CurrentUser, db: DB) -> AnalyzeResponse:
+    await _limit(user.id)
     return _response(await analysis.analyze_stock(db, body.symbol.upper(), body.horizon, user.id))
 
 
 @router.post("/engines/sports/analyze", response_model=AnalyzeResponse)
 async def sports_analyze(body: SportsAnalyzeRequest, user: CurrentUser, db: DB) -> AnalyzeResponse:
+    await _limit(user.id)
     return _response(await analysis.analyze_fixture(db, body.fixture_id, user.id))
 
 

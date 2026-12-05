@@ -37,7 +37,7 @@ function OutcomeCard({ r }: { r: ReplayResponse }) {
   if (p.abstained) {
     return (
       <Card className="p-4 text-sm text-muted">
-        The engine declined to forecast here, so there is nothing to grade. Declining is part of the track record.
+        No forecast was issued here, so there is nothing to grade. Holding back is part of an honest track record.
       </Card>
     );
   }
@@ -73,7 +73,7 @@ function OutcomeCard({ r }: { r: ReplayResponse }) {
         )}
       </div>
       <p className="mt-3 text-xs text-muted">
-        Brier score {e.brier_score?.toFixed(3) ?? "—"} (0 is perfect, lower is better). Graded {when(e.evaluated_at)}.
+        Accuracy score {e.brier_score?.toFixed(3) ?? "—"} (0 is perfect, 2 is the worst possible; lower is better). Graded {when(e.evaluated_at)}.
       </p>
     </Card>
   );

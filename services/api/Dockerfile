@@ -17,5 +17,14 @@ RUN uv sync --frozen --no-dev
 
 COPY . .
 
+# Run as an unprivileged user; it owns the artifacts dir so training can write models.
+RUN useradd --create-home --uid 10001 app \
+    && mkdir -p /app/artifacts/models \
+    && chown -R app:app /app/artifacts
+USER app
+
 EXPOSE 8000
-CMD ["uvicorn", "app.main:app", "--host", "0.0.0.0", "--port", "8000"]
+# Hosting platforms pass $PORT. --proxy-headers trusts X-Forwarded-For only from the
+# addresses in FORWARDED_ALLOW_IPS (default 127.0.0.1); set it to the platform proxy so
+# rate limits see each visitor's real IP instead of the proxy's.
+CMD ["sh", "-c", "exec uvicorn app.main:app --host 0.0.0.0 --port ${PORT:-8000} --proxy-headers"]

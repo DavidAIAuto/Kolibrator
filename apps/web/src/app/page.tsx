@@ -17,11 +17,8 @@ const DOMAINS: { title: string; key: string; icon: LucideIcon; providers: string
 ];
 
 function providerState(p: ProviderStatus): string {
-  if (!p.implemented) return "adapter pending";
-  if (!p.configured) return "API key missing";
-  if (p.circuit_open) return "circuit open";
-  if (p.circuit_open === null) return "cache unreachable";
-  return p.last_success_at ? "healthy" : "no calls yet";
+  if (p.circuit_open) return "Temporarily unavailable";
+  return p.last_success_at ? "Working" : "Waiting for first update";
 }
 
 export default function OverviewPage() {
@@ -37,7 +34,7 @@ export default function OverviewPage() {
       setPreds(await apiJson<PredictionListItem[]>("/api/v1/predictions?limit=200"));
       setError(null);
     } catch (e) {
-      setError(e instanceof ApiError ? e.detail : "Failed to load provider status");
+      setError(e instanceof ApiError ? e.detail : "Could not load the overview. Please try again.");
     } finally {
       setLoading(false);
     }
@@ -53,7 +50,7 @@ export default function OverviewPage() {
     <>
       <PageHeader
         title="Overview"
-        description="Data-feed health and live forecast coverage across the three specialist engines."
+        description="Your current forecasts at a glance, and whether the market and sports data behind them is up to date."
         right={
           <Button variant="outline" size="sm" onClick={load} disabled={loading}>
             <RefreshCw className={cn("h-3.5 w-3.5", loading && "animate-spin")} />
@@ -88,10 +85,10 @@ export default function OverviewPage() {
                 right={primary && <FreshnessBadge status={primary.freshness} timestamp={primary.last_success_at} />}
               />
               <div className="px-4 py-4">
-                <p className="text-xs uppercase tracking-wider text-muted/70">Active predictions</p>
+                <p className="text-xs uppercase tracking-wider text-muted/70">Active forecasts</p>
                 <p className="num mt-1 text-2xl font-semibold">{directional}</p>
                 <p className="mt-1 text-xs text-muted">
-                  {live.length - directional} abstained · {preds.filter((p) => p.domain === key).length} recorded in total
+                  {live.length - directional} held back · {preds.filter((p) => p.domain === key).length} in total
                 </p>
               </div>
             </Card>
@@ -100,7 +97,7 @@ export default function OverviewPage() {
       </div>
 
       <Card className="mt-6">
-        <CardHeader title="Data providers" subtitle="Circuit-breaker and last-success state from the API" />
+        <CardHeader title="Data sources" subtitle="Where the prices, results and odds come from, and when each last updated" />
         <div className="divide-y divide-border">
           {!providers && !error && <p className="px-4 py-6 text-sm text-muted">Loading…</p>}
           {providers?.map((p) => (

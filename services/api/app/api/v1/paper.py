@@ -9,7 +9,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.deps import CurrentUser
 from app.core.exceptions import AppError, NotFoundError
-from app.db.models import PaperPortfolio
+from app.db.models import Instrument, PaperPortfolio
 from app.db.repositories import paper as prepo
 from app.db.session import get_db
 from app.paper_trading import service as svc
@@ -32,8 +32,10 @@ DB = Annotated[AsyncSession, Depends(get_db)]
 MAX_PORTFOLIOS = 10
 
 
-async def _owned(db: AsyncSession, pid: uuid.UUID, user_id: uuid.UUID) -> PaperPortfolio:
-    pf = await prepo.get_portfolio(db, pid, user_id)
+async def _owned(
+    db: AsyncSession, pid: uuid.UUID, user_id: uuid.UUID, *, lock: bool = False
+) -> PaperPortfolio:
+    pf = await prepo.get_portfolio(db, pid, user_id, lock=lock)
     if pf is None:
         raise NotFoundError("Portfolio not found")
     return pf
@@ -101,7 +103,9 @@ async def preview_order(
 async def place_order(
     portfolio_id: uuid.UUID, body: OrderRequest, user: CurrentUser, db: DB
 ) -> OrderOut:
-    pf = await _owned(db, portfolio_id, user.id)
+    await _owned(db, portfolio_id, user.id)  # 404 before spending a provider call
+    await svc.warm_price(db, body.domain, body.symbol)
+    pf = await _owned(db, portfolio_id, user.id, lock=True)
     return await svc.place_order(db, pf, body, user.id)
 
 
@@ -111,6 +115,14 @@ async def close_order(order_id: uuid.UUID, user: CurrentUser, db: DB) -> OrderOu
     found = await prepo.get_order(db, order_id, user.id)
     if found is None:
         raise NotFoundError("Order not found")
+    if found[0].status == "OPEN":
+        inst = await db.get(Instrument, found[0].instrument_id)
+        await db.commit()  # release the row before the price fetch (it commits anyway)
+        if inst is not None:
+            await svc.warm_price(db, inst.domain, inst.symbol)
+        found = await prepo.get_order(db, order_id, user.id)  # lock again, re-read status
+        if found is None:
+            raise NotFoundError("Order not found")
     order, pf = found
     return await svc.close_order(db, order, pf)
 
@@ -127,6 +139,6 @@ async def quote_bet(
     "/portfolios/{portfolio_id}/bets", response_model=BetOut, status_code=status.HTTP_201_CREATED
 )
 async def place_bet(portfolio_id: uuid.UUID, body: BetRequest, user: CurrentUser, db: DB) -> BetOut:
-    pf = await _owned(db, portfolio_id, user.id)
+    pf = await _owned(db, portfolio_id, user.id, lock=True)
     b = await svc.place_bet(db, pf, body, user.id)
     return await svc.bet_out(db, b)

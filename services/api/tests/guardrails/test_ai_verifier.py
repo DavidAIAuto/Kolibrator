@@ -77,7 +77,7 @@ def test_traceable_figures_pass(text: str) -> None:
 def test_fabricated_probabilities_are_flagged(text: str) -> None:
     res = verify_text(text, EVIDENCE)
     assert not res.ok and res.checked == 1
-    assert "could not be matched" in res.notice()
+    assert "do not match" in res.notice()
 
 
 def test_percentages_without_probability_keywords_are_ignored() -> None:
@@ -151,14 +151,14 @@ async def test_hallucinated_explanation_is_reprompted_once() -> None:
     assert audit["violations_first_pass"] == ["75%"] and audit["violations_final"] == []
     correction = llm.explain_calls[1][-1]["content"]
     assert "75%" in correction and "evidence pack" in correction
-    assert not any("Automated verification" in x for x in expl.data_limitations)
+    assert not any("Automated check" in x for x in expl.data_limitations)
 
 
 async def test_persistent_violation_appends_notice() -> None:
     llm = FakeLLM([_draft("UP has a 75% probability."), _draft("UP has an 80% chance.")])
     expl, audit = await generate_explanation(EVIDENCE, client=llm)
     assert audit["violations_final"] == ["80%"]
-    assert any("Automated verification" in x for x in expl.data_limitations)
+    assert any("Automated check" in x for x in expl.data_limitations)
 
 
 # ------------------------------------------------------------------ abstention

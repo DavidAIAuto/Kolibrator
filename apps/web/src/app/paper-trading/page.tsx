@@ -14,7 +14,7 @@ import { ApiError, apiFetch, apiJson } from "@/lib/api-client";
 import type { BetOut, BetQuote, OrderOut, OrderPreview, PortfolioDetail, PortfolioSummary } from "@/lib/api-types";
 import { useApi } from "@/lib/hooks";
 import { OUTCOME_LABEL, bookmakerLabel, pct } from "@/lib/prediction-view";
-import { cn, fmtTime } from "@/lib/utils";
+import { cn, fmtTime, isUuid } from "@/lib/utils";
 import { useAuth } from "@/stores/auth";
 
 const SERIES = "#F97316";
@@ -415,14 +415,15 @@ function PaperTrading() {
   const tz = useAuth((s) => s.user?.timezone);
   const params = useSearchParams();
   const router = useRouter();
-  const betFor = params.get("bet");
+  const rawBet = params.get("bet");
+  const betFor = isUuid(rawBet) ? rawBet : null;
   const ticketInit: TicketInit = {
     domain: params.get("domain"),
     symbol: params.get("symbol"),
     side: params.get("side"),
     sl: params.get("sl"),
     tp: params.get("tp"),
-    prediction: params.get("prediction"),
+    prediction: isUuid(params.get("prediction")) ? params.get("prediction") : null,
   };
   const ticketKey = params.toString();
 

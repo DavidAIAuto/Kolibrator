@@ -35,12 +35,15 @@ log = get_logger(__name__)
 # Brute-force limits (fixed windows, see app/core/ratelimit.py).
 LOGIN_PER_ACCOUNT = (10, 15 * 60)  # failed attempts per email+IP per 15 min
 LOGIN_PER_IP = (50, 15 * 60)
+# Failed attempts on one account from any number of IPs (stops distributed guessing).
+LOGIN_PER_EMAIL = (30, 15 * 60)
 REGISTER_PER_IP = (10, 3600)
 
 
 def _client_ip(request: Request) -> str:
     # Deliberately not X-Forwarded-For: it is client-controlled unless a trusted proxy
-    # rewrites it. Behind such a proxy, configure uvicorn --proxy-headers instead.
+    # rewrites it. Behind a hosting proxy, uvicorn runs with --proxy-headers and
+    # FORWARDED_ALLOW_IPS set to the proxy, so request.client is the real visitor.
     return request.client.host if request.client else "unknown"
 
 
@@ -61,12 +64,16 @@ async def _revoke(payload: dict[str, object]) -> None:
             log.warning("auth_revocation_unavailable")
 
 
-async def _is_revoked(payload: dict[str, object]) -> bool:
-    jti = payload.get("jti")
-    if not isinstance(jti, str):
-        return True  # every token we issue carries a jti
+async def _consume(payload: dict[str, object]) -> bool:
+    """Atomically mark a refresh token as used. True only for the first caller, so two
+    concurrent refreshes with the same token cannot both succeed. Fails closed: without
+    Redis a refresh token cannot be proven unused, so the user signs in again instead."""
+    jti, exp = payload.get("jti"), payload.get("exp")
+    if not isinstance(jti, str) or not isinstance(exp, int | float):
+        return False  # every token we issue carries both
+    ttl = max(int(exp - datetime.now(UTC).timestamp()), 1)
     try:
-        return bool(await get_redis().exists(_revoked_key(jti)))
+        return bool(await get_redis().set(_revoked_key(jti), "1", ex=ttl, nx=True))
     except RedisError:
         log.warning("auth_revocation_unavailable")
         return False
@@ -119,14 +126,17 @@ async def login(
     ip = _client_ip(request)
     account_key = f"aq:auth:login:{ip}:{body.email.lower()}"
     ip_key = f"aq:auth:login-ip:{ip}"
+    email_key = f"aq:auth:login-email:{body.email.lower()}"
     await ratelimit.hit(account_key, LOGIN_PER_ACCOUNT, count=False)
     await ratelimit.hit(ip_key, LOGIN_PER_IP, count=False)
+    await ratelimit.hit(email_key, LOGIN_PER_EMAIL, count=False)
     user = await repo.get_by_email(body.email)
     if user is None:
         verify_password(body.password, _DUMMY_HASH)
     if user is None or not verify_password(body.password, user.password_hash):
         await ratelimit.hit(account_key, LOGIN_PER_ACCOUNT)
         await ratelimit.hit(ip_key, LOGIN_PER_IP)
+        await ratelimit.hit(email_key, LOGIN_PER_EMAIL)
         raise AuthError("Invalid email or password")
     await ratelimit.clear(account_key)
     if needs_rehash(user.password_hash):
@@ -143,18 +153,18 @@ async def refresh(
     if not aq_refresh:
         raise AuthError("Missing refresh token")
     payload = decode_token(aq_refresh, "refresh")
-    if await _is_revoked(payload):
-        # Reuse of a rotated (or logged-out) refresh token: refuse and clear the cookie.
-        _clear_refresh_cookie(response)
-        raise AuthError("Session expired, please sign in again")
     try:
         user_id = uuid.UUID(str(payload["sub"]))
     except ValueError as exc:
         raise AuthError("Invalid token subject") from exc
+    # One-time use: the old token dies as the new one is issued. Reuse of a rotated or
+    # logged-out token is refused and its cookie cleared.
+    if not await _consume(payload):
+        _clear_refresh_cookie(response)
+        raise AuthError("Session expired, please sign in again")
     user = await repo.get_by_id(user_id)
     if user is None:
         raise AuthError("User no longer exists")
-    await _revoke(payload)  # one-time use: the old token dies as the new one is issued
     return _issue_tokens(response, user)
 
 

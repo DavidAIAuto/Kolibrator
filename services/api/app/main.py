@@ -3,16 +3,18 @@ from contextlib import asynccontextmanager
 
 from fastapi import FastAPI, Request, Response
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import JSONResponse
 
 from app.api.v1.router import api_router
 from app.core.config import get_settings
 from app.core.exceptions import register_exception_handlers
-from app.core.logging import configure_logging
+from app.core.logging import configure_logging, get_logger
 from app.core.redis import close_redis
 from app.db.session import engine
 
 settings = get_settings()
 configure_logging()
+log = get_logger(__name__)
 
 
 @asynccontextmanager
@@ -46,7 +48,20 @@ SECURITY_HEADERS = {
 async def security_headers(
     request: Request, call_next: Callable[[Request], Awaitable[Response]]
 ) -> Response:
-    response = await call_next(request)
+    try:
+        response = await call_next(request)
+    except Exception:
+        # Unexpected errors become a generic JSON 500 here, inside the CORS middleware, so
+        # browsers see a real error instead of a CORS failure ("cannot reach the API").
+        # Details go to the log only, never to the client.
+        log.exception("unhandled_error", path=request.url.path, method=request.method)
+        response = JSONResponse(
+            status_code=500,
+            content={
+                "detail": "Something went wrong on our side. Please try again.",
+                "code": "internal_error",
+            },
+        )
     for k, v in SECURITY_HEADERS.items():
         response.headers.setdefault(k, v)
     if settings.environment in ("staging", "production"):
@@ -67,4 +82,4 @@ app.include_router(api_router)
 
 @app.get("/health", tags=["system"])
 async def health() -> dict[str, str]:
-    return {"status": "ok", "environment": settings.environment}
+    return {"status": "ok"}

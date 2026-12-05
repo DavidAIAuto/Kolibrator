@@ -49,6 +49,9 @@ class ExplanationDraft(BaseModel):
     invalidation_triggers: list[str]
 
 
+AI_UNAVAILABLE = "The AI assistant is not available right now. Please try again later."
+
+
 class LLMUnavailable(Exception):
     pass
 
@@ -120,12 +123,30 @@ class AnthropicLLMClient:
                 msgs.append({"role": "user", "content": results})
             yield StreamEvent("done", {})
         except anthropic.RateLimitError:
-            yield StreamEvent("error", {"code": "LLM_RATE_LIMITED", "detail": "Rate limited"})
+            yield StreamEvent(
+                "error",
+                {
+                    "code": "LLM_RATE_LIMITED",
+                    "detail": "The AI service is busy right now. Please try again in a minute.",
+                },
+            )
         except anthropic.APIStatusError as exc:
             log.warning("llm_api_error", status=exc.status_code)
-            yield StreamEvent("error", {"code": "LLM_ERROR", "detail": f"HTTP {exc.status_code}"})
+            yield StreamEvent(
+                "error",
+                {
+                    "code": "LLM_ERROR",
+                    "detail": "The AI service had a problem answering. Please try again.",
+                },
+            )
         except anthropic.APIConnectionError:
-            yield StreamEvent("error", {"code": "LLM_UNREACHABLE", "detail": "Connection error"})
+            yield StreamEvent(
+                "error",
+                {
+                    "code": "LLM_UNREACHABLE",
+                    "detail": "Could not reach the AI service. Please try again.",
+                },
+            )
 
     async def explain(self, system: str, messages: list[BetaMessageParam]) -> ExplanationDraft:
         resp = await self.client.beta.messages.parse(
@@ -226,12 +247,30 @@ class OpenAILLMClient:
                     )
             yield StreamEvent("done", {})
         except openai.RateLimitError:
-            yield StreamEvent("error", {"code": "LLM_RATE_LIMITED", "detail": "Rate limited"})
+            yield StreamEvent(
+                "error",
+                {
+                    "code": "LLM_RATE_LIMITED",
+                    "detail": "The AI service is busy right now. Please try again in a minute.",
+                },
+            )
         except openai.APIStatusError as exc:
             log.warning("llm_api_error", provider="openai", status=exc.status_code)
-            yield StreamEvent("error", {"code": "LLM_ERROR", "detail": f"HTTP {exc.status_code}"})
+            yield StreamEvent(
+                "error",
+                {
+                    "code": "LLM_ERROR",
+                    "detail": "The AI service had a problem answering. Please try again.",
+                },
+            )
         except openai.APIConnectionError:
-            yield StreamEvent("error", {"code": "LLM_UNREACHABLE", "detail": "Connection error"})
+            yield StreamEvent(
+                "error",
+                {
+                    "code": "LLM_UNREACHABLE",
+                    "detail": "Could not reach the AI service. Please try again.",
+                },
+            )
 
     async def explain(self, system: str, messages: list[BetaMessageParam]) -> ExplanationDraft:
         resp = await self.client.responses.parse(
@@ -278,7 +317,11 @@ async def chat_sse(
     try:
         llm = client or get_llm_client()
     except LLMUnavailable as exc:
-        yield format_sse(StreamEvent("error", {"code": "LLM_UNAVAILABLE", "detail": str(exc)}))
+        # The reason (e.g. a missing key) is for operators; users get a plain message.
+        log.warning("llm_unavailable", reason=str(exc))
+        yield format_sse(
+            StreamEvent("error", {"code": "LLM_UNAVAILABLE", "detail": AI_UNAVAILABLE})
+        )
         return
     messages: list[Any] = []
     for i, t in enumerate(turns):

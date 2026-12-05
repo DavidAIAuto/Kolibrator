@@ -18,6 +18,23 @@ const HORIZONS = ["15m", "1h", "4h", "1d", "1w"] as const;
 type Horizon = (typeof HORIZONS)[number];
 type Lv = { price: number; touches: number };
 
+/** "UPTREND" → "Uptrend", "HIGH_VOL" → "High vol". */
+function word(v: unknown): string | undefined {
+  if (typeof v !== "string" || !v) return undefined;
+  const t = v.replaceAll("_", " ").toLowerCase();
+  return t.charAt(0).toUpperCase() + t.slice(1);
+}
+
+/** Alignment score in [-1, 1] → plain description. */
+function alignment(v: unknown): string | undefined {
+  if (typeof v !== "number") return undefined;
+  const a = Math.abs(v);
+  const dir = v > 0 ? "up" : "down";
+  if (a >= 0.6) return `Strongly ${dir}`;
+  if (a >= 0.25) return `Mostly ${dir}`;
+  return "Mixed";
+}
+
 export default function ForexPage() {
   const [symbol, setSymbol] = useState("EUR/USD");
   const [horizon, setHorizon] = useState<Horizon>("1h");
@@ -42,14 +59,14 @@ export default function ForexPage() {
     if (!res) return [];
     const dm = res.evidence_pack.domain_metrics as Record<string, unknown>;
     const out: PriceLevel[] = [];
-    for (const s of (dm.support_levels as Lv[] | undefined) ?? []) out.push({ price: s.price, label: `S ×${s.touches}`, kind: "support" });
-    for (const r of (dm.resistance_levels as Lv[] | undefined) ?? []) out.push({ price: r.price, label: `R ×${r.touches}`, kind: "resistance" });
+    for (const s of (dm.support_levels as Lv[] | undefined) ?? []) out.push({ price: s.price, label: `Support ×${s.touches}`, kind: "support" });
+    for (const r of (dm.resistance_levels as Lv[] | undefined) ?? []) out.push({ price: r.price, label: `Resistance ×${r.touches}`, kind: "resistance" });
     const er = res.evidence_pack.domain_metrics.expected_range as Record<string, number> | null | undefined;
     if (er) {
-      out.push({ price: er.upper_1sigma, label: "+1σ", kind: "band1" }, { price: er.lower_1sigma, label: "−1σ", kind: "band1" });
-      out.push({ price: er.upper_2sigma, label: "+2σ", kind: "band2" }, { price: er.lower_2sigma, label: "−2σ", kind: "band2" });
+      out.push({ price: er.upper_1sigma, label: "Likely high", kind: "band1" }, { price: er.lower_1sigma, label: "Likely low", kind: "band1" });
+      out.push({ price: er.upper_2sigma, label: "Outer high", kind: "band2" }, { price: er.lower_2sigma, label: "Outer low", kind: "band2" });
     }
-    if (typeof dm.invalidation_level === "number") out.push({ price: dm.invalidation_level, label: "invalidation", kind: "invalidation" });
+    if (typeof dm.invalidation_level === "number") out.push({ price: dm.invalidation_level, label: "Forecast wrong beyond", kind: "invalidation" });
     return out;
   }, [res]);
 
@@ -57,7 +74,7 @@ export default function ForexPage() {
     <>
       <PageHeader
         title="Forex Intelligence"
-        description="Multi-timeframe probabilistic direction (UP / RANGE / DOWN vs 0.35·ATR), volatility cone and S/R structure."
+        description="The chances that a currency pair moves up, down or sideways over your chosen time frame, with the price range it will most likely stay in."
       />
       <Card className="mb-4 flex flex-wrap items-center gap-3 p-3">
         <InstrumentPicker domain="FOREX" value={symbol} onChange={setSymbol} placeholder="Search currency pairs (e.g. EUR, JPY)" />
@@ -74,7 +91,7 @@ export default function ForexPage() {
             <Card className="xl:col-span-2">
               <CardHeader
                 title={`${symbol} · ${horizon}`}
-                subtitle="Completed bars only · S/R clusters, ±1σ/±2σ cone, invalidation"
+                subtitle="Support and resistance levels, the likely price range, and where the forecast would be proven wrong"
                 right={<FreshnessBadge status={res.evidence_pack.freshness} timestamp={res.evidence_pack.as_of_timestamp} />}
               />
               <div className="p-2">
@@ -82,29 +99,28 @@ export default function ForexPage() {
               </div>
             </Card>
             <Card>
-              <CardHeader title="Scenario" subtitle="Deterministic engine metrics" />
+              <CardHeader title="Key numbers" subtitle="Measured from recent prices" />
               <div className="p-4">
                 <KV rows={[
-                  ["Last close", (dm.last_close as number | undefined)?.toFixed(5)],
-                  ["ATR(14)", (dm.atr14 as number | undefined)?.toFixed(5)],
-                  ["Target threshold", (dm.target_threshold as number | undefined)?.toFixed(5)],
-                  ["Pivot", (dm.pivot as number | undefined)?.toFixed(5)],
-                  ["Volatility regime", dm.volatility_regime as string],
-                  ["Vol model", dm.volatility_model as string],
-                  ["Structure", dm.market_structure as string],
-                  ["MTF alignment", (dm.mtf_alignment_score as number | undefined)?.toFixed(2)],
-                  ["RSI(14)", (dm.rsi14 as number | undefined)?.toFixed(1)],
-                  ["ADX(14)", (dm.adx14 as number | undefined)?.toFixed(1)],
-                  ["Invalidation", (dm.invalidation_level as number | undefined)?.toFixed(5)],
-                  ["Implied R:R", (dm.implied_rr_ratio as number | undefined)?.toFixed(2)],
-                  ["Est. spread", (dm.estimated_spread as number | undefined)?.toFixed(5)],
+                  ["Last price", (dm.last_close as number | undefined)?.toFixed(5)],
+                  ["Typical move per candle", (dm.atr14 as number | undefined)?.toFixed(5)],
+                  ["Move that counts as up or down", (dm.target_threshold as number | undefined)?.toFixed(5)],
+                  ["Pivot level", (dm.pivot as number | undefined)?.toFixed(5)],
+                  ["Volatility", word(dm.volatility_regime)],
+                  ["Trend", word(dm.market_structure)],
+                  ["Time frames agreeing", alignment(dm.mtf_alignment_score)],
+                  ["Momentum (RSI, 0–100)", (dm.rsi14 as number | undefined)?.toFixed(0)],
+                  ["Trend strength (ADX)", (dm.adx14 as number | undefined)?.toFixed(0)],
+                  ["Forecast wrong beyond", (dm.invalidation_level as number | undefined)?.toFixed(5)],
+                  ["Possible gain vs loss", (dm.implied_rr_ratio as number | undefined) != null ? `${(dm.implied_rr_ratio as number).toFixed(1)} : 1` : undefined],
+                  ["Typical trading cost (spread)", (dm.estimated_spread as number | undefined)?.toFixed(5)],
                 ]} />
               </div>
             </Card>
           </div>
           {res.evidence_pack.upcoming_catalysts.length > 0 && (
             <Card>
-              <CardHeader title="Upcoming catalysts" subtitle="High-impact events for either currency" />
+              <CardHeader title="Upcoming news" subtitle="Major economic releases for either currency that can move the price" />
               <ul className="divide-y divide-border">
                 {res.evidence_pack.upcoming_catalysts.map((c, i) => (
                   <li key={i} className="flex justify-between px-4 py-2 text-sm">

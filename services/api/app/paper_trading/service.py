@@ -118,6 +118,14 @@ async def price(
     )
 
 
+async def warm_price(session: AsyncSession, domain: str, symbol: str) -> None:
+    """Fetch fresh bars before a portfolio row is locked: the fetch commits, and a commit
+    would release the lock early."""
+    inst = await mrepo.get_instrument(session, domain, symbol.strip().upper())
+    if inst is not None:
+        await ds.fetch_bars(session, inst, BAR_TF[inst.domain], limit=50, wait_s=3.0)
+
+
 # ------------------------------------------------------------------ marks and summary
 @dataclass
 class Marked:
@@ -312,7 +320,8 @@ async def preview(
 async def place_order(
     session: AsyncSession, pf: PaperPortfolio, req: OrderRequest, user_id: uuid.UUID
 ) -> OrderOut:
-    pv, p = await preview(session, pf, req)
+    """`pf` must be locked by the caller, with the price already warmed (`warm_price`)."""
+    pv, p = await preview(session, pf, req, fresh=False)
     if not pv.ok or p is None:
         raise AppError(pv.problem or "Order rejected")
     if (
@@ -381,7 +390,7 @@ async def close_order(session: AsyncSession, o: PaperPositionOrder, pf: PaperPor
     inst = await session.get(Instrument, o.instrument_id)
     if inst is None:
         raise NotFoundError("Instrument not found")
-    p = await price(session, inst, pf.friction_config_json or {}, fresh=True)
+    p = await price(session, inst, pf.friction_config_json or {}, fresh=False)
     if p is None:
         raise AppError(f"No price available for {inst.symbol} right now")
     _close(o, pf, p, ex.exit_fill(_side(o.side), p.mid, p.friction), "CLOSED", datetime.now(UTC))
@@ -468,8 +477,15 @@ async def mark_paper(session: AsyncSession, now: datetime | None = None) -> dict
     bars: dict[uuid.UUID, pd.DataFrame] = {}
     for oid in order_ids:
         try:
-            o = await session.get(PaperPositionOrder, oid)
-            pf = await session.get(PaperPortfolio, o.portfolio_id) if o else None
+            o = await session.get(PaperPositionOrder, oid, with_for_update=True)
+            pf = (
+                await session.get(PaperPortfolio, o.portfolio_id, with_for_update=True)
+                if o
+                else None
+            )
+            if o is not None and o.status not in prepo.LIVE_ORDER_STATUSES:
+                await session.commit()  # closed by its owner meanwhile
+                continue
             inst = await session.get(Instrument, o.instrument_id) if o else None
             if o is None or pf is None or inst is None:
                 continue
@@ -491,8 +507,15 @@ async def mark_paper(session: AsyncSession, now: datetime | None = None) -> dict
             session.expunge_all()
     for bid in [b.id for b in await prepo.pending_bets(session)]:
         try:
-            b = await session.get(PaperSportsBet, bid)
-            pf = await session.get(PaperPortfolio, b.portfolio_id) if b else None
+            b = await session.get(PaperSportsBet, bid, with_for_update=True)
+            pf = (
+                await session.get(PaperPortfolio, b.portfolio_id, with_for_update=True)
+                if b
+                else None
+            )
+            if b is not None and b.status != "PENDING":
+                await session.commit()
+                continue
             if b is None or pf is None:
                 continue
             if await settle_bet(session, b, pf):

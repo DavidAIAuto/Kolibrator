@@ -4,7 +4,6 @@ import { FreshnessBadge } from "@/components/layout/FreshnessBadge";
 import {
   CONVICTION,
   dataQualityWord,
-  num,
   OUTCOME_LABEL,
   OUTCOME_TEXT,
   pct,
@@ -75,7 +74,7 @@ export function FourMetricsGrid({ view }: { view: PredictionView }) {
           </div>
           <div className="mt-2"><Meter value={view.confidenceScore} max={100} tone={CONF_TONE[view.confidenceLabel]} /></div>
         </Tile>
-        <Tile title="Data quality" hint="How fresh and complete the model's inputs are. Under 65% the engine declines to forecast.">
+        <Tile title="Data quality" hint="How fresh and complete the information behind this forecast is. Under 65% no forecast is issued.">
           <div className="flex items-baseline gap-2">
             <span className="text-2xl font-semibold">{dataQualityWord(view.dataQuality)}</span>
             <span className="num whitespace-nowrap text-xs text-muted">{pct(view.dataQuality, 0)}</span>
@@ -84,7 +83,7 @@ export function FourMetricsGrid({ view }: { view: PredictionView }) {
         </Tile>
         <Tile
           title="Track record"
-          hint={`Out-of-sample test of this model version. Brier ${num(h.brier_score, 3)} · log loss ${num(h.log_loss, 3)} · calibration error ${num(h.ece, 3)}`}
+          hint="How this model did on past data it had never seen before it was put to use."
         >
           {h.sample_size > 0 ? (
             <>
@@ -99,7 +98,6 @@ export function FourMetricsGrid({ view }: { view: PredictionView }) {
           ) : (
             <p className="text-sm text-muted">No tested model yet</p>
           )}
-          <p className="mt-2 truncate text-[10px] text-muted/70" title={h.model_version}>{h.model_version}</p>
         </Tile>
       </div>
     </div>

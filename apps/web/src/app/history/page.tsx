@@ -11,7 +11,7 @@ import { Card } from "@/components/ui/card";
 import type { PredictionListItem } from "@/lib/api-types";
 import { useApi } from "@/lib/hooks";
 import { OUTCOME_LABEL, OUTCOME_TEXT, pct } from "@/lib/prediction-view";
-import { cn, fmtTime } from "@/lib/utils";
+import { cn, fmtTime, isUuid } from "@/lib/utils";
 import { useAuth } from "@/stores/auth";
 
 const DOMAINS = ["ALL", "FOREX", "STOCK", "SPORTS"] as const;
@@ -46,7 +46,8 @@ function History() {
   const [open, setOpen] = useState<PredictionListItem | null>(null);
   // Alerts link here as /history?prediction=<id>.
   const router = useRouter();
-  const linked = useSearchParams().get("prediction");
+  const rawLinked = useSearchParams().get("prediction");
+  const linked = isUuid(rawLinked) ? rawLinked : null;
   const closeLinked = () => router.replace("/history", { scroll: false });
   const q = `${domain === "ALL" ? "" : `&domain=${domain}`}${STATUS_QUERY[status]}`;
   const { data, loading, error, reload } = useApi<PredictionListItem[]>(`/api/v1/predictions?limit=200${q}`);
@@ -55,7 +56,7 @@ function History() {
     <>
       <PageHeader
         title="Historical Analysis"
-        description="Every past forecast exactly as it was issued, next to what actually happened."
+        description="Every past forecast exactly as it was issued, next to what actually happened. Score: 0 is perfect, lower is better."
         right={<Button variant="outline" size="sm" onClick={reload}><RefreshCw className={cn("h-3.5 w-3.5", loading && "animate-spin")} /> Refresh</Button>}
       />
       <div className="mb-4 flex flex-wrap gap-3">
@@ -66,7 +67,7 @@ function History() {
         <table className="w-full text-sm">
           <thead className="text-[11px] uppercase tracking-wider text-muted">
             <tr className="border-b border-border">
-              {["Issued", "Asset", "Horizon", "Forecast", "Chance", "What happened", "Result", "Brier"].map((h) => (
+              {["Issued", "Asset", "Time frame", "Forecast", "Chance", "What happened", "Result", "Score"].map((h) => (
                 <th key={h} className="whitespace-nowrap px-4 py-2 text-left font-medium">{h}</th>
               ))}
             </tr>

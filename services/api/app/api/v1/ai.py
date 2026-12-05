@@ -4,14 +4,21 @@ from typing import Annotated, Any, Literal
 
 from fastapi import APIRouter, Depends
 from fastapi.responses import StreamingResponse
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, model_validator
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.ai import tools as ai_tools
-from app.ai.service import ChatTurn, LLMUnavailable, chat_sse, generate_explanation
+from app.ai.service import (
+    AI_UNAVAILABLE,
+    ChatTurn,
+    LLMUnavailable,
+    chat_sse,
+    generate_explanation,
+)
 from app.api.deps import CurrentUser
 from app.core import ratelimit
 from app.core.exceptions import AppError, NotFoundError
+from app.core.logging import get_logger
 from app.db.repositories import predictions as prepo
 from app.db.session import SessionLocal, get_db
 from app.schemas.prediction import AIExplanation
@@ -20,16 +27,30 @@ from app.schemas.prediction import AIExplanation
 AI_PER_USER = (60, 3600)
 
 router = APIRouter(prefix="/ai", tags=["ai"])
+log = get_logger(__name__)
+
+
+# Every character is paid LLM input: bound one message and the whole conversation.
+MAX_MESSAGE_CHARS = 4000
+MAX_CONVERSATION_CHARS = 24000
 
 
 class ChatMessage(BaseModel):
     role: Literal["user", "assistant"]
-    content: str = Field(min_length=1, max_length=20000)
+    content: str = Field(min_length=1, max_length=MAX_MESSAGE_CHARS)
 
 
 class ChatRequest(BaseModel):
-    messages: list[ChatMessage] = Field(min_length=1, max_length=50)
+    messages: list[ChatMessage] = Field(min_length=1, max_length=30)
     prediction_id: uuid.UUID | None = None
+
+    @model_validator(mode="after")
+    def _bounded(self) -> "ChatRequest":
+        if sum(len(m.content) for m in self.messages) > MAX_CONVERSATION_CHARS:
+            raise ValueError("conversation too long; start a new chat")
+        if self.messages[-1].role != "user":
+            raise ValueError("the last message must come from the user")
+        return self
 
 
 class LLMUnavailableError(AppError):
@@ -84,7 +105,8 @@ async def explain(
     try:
         expl, audit = await generate_explanation(p.evidence_pack_json)
     except LLMUnavailable as exc:
-        raise LLMUnavailableError(str(exc)) from exc
+        log.warning("llm_unavailable", reason=str(exc))  # operator detail stays in the log
+        raise LLMUnavailableError(AI_UNAVAILABLE) from exc
     await prepo.set_explanation(db, p, {**expl.model_dump(), "_verification": audit})
     await db.commit()
     return expl

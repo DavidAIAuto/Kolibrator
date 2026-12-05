@@ -23,7 +23,7 @@ services:
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-aether_pass}
       POSTGRES_DB: ${POSTGRES_DB:-aether_quant}
     ports:
-      - "5432:5432"
+      - "127.0.0.1:5432:5432"  # this machine only; never expose the database publicly
     volumes:
       - pgdata:/home/postgres/pgdata
     healthcheck:
@@ -38,7 +38,7 @@ services:
     image: redis:7-alpine
     command: ["redis-server", "--appendonly", "yes"]
     ports:
-      - "6379:6379"
+      - "127.0.0.1:6379:6379"  # this machine only (Redis has no password here)
     volumes:
       - redisdata:/data
     healthcheck:
@@ -53,7 +53,7 @@ services:
     <<: *api-common
     command: ["uvicorn", "app.main:app", "--host", "0.0.0.0", "--port", "8000"]
     ports:
-      - "8000:8000"
+      - "127.0.0.1:8000:8000"
 
   worker:
     <<: *api-common

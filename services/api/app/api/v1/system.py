@@ -29,7 +29,9 @@ class ProviderStatus(BaseModel):
 async def provider_status(_: CurrentUser) -> list[ProviderStatus]:
     redis = get_redis()
     out: list[ProviderStatus] = []
-    for p in provider_catalogue(get_settings()):
+    # Only sources actually in use: which integrations are unconfigured is operator
+    # information, not something every signed-in user needs to see.
+    for p in (p for p in provider_catalogue(get_settings()) if p.implemented and p.configured):
         circuit_open: bool | None
         last_ok: datetime | None = None
         try:

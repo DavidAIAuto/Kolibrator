@@ -16,11 +16,24 @@ interface Msg {
 }
 
 const SUGGESTIONS = [
-  "Why did the engine reach this outcome?",
+  "Why does the model lean this way?",
   "Which signals conflict with the forecast?",
   "How reliable has this model been historically?",
-  "What would invalidate this view?",
+  "What would prove this forecast wrong?",
 ];
+
+const TOOL_LABEL: Record<string, string> = {
+  get_prediction_evidence: "forecast details",
+  compare_predictions: "other forecasts",
+  get_model_performance: "model track record",
+  get_upcoming_catalysts: "upcoming news",
+  search_recent_news: "recent news",
+};
+
+// Mirror the server's limits (app/api/v1/ai.py) so long chats keep working.
+const MAX_MESSAGE = 4000;
+const MAX_CHARS = 20000;
+const MAX_TURNS = 30;
 
 export function AIChatPanel({ predictionId, className }: { predictionId?: string | null; className?: string }) {
   const [msgs, setMsgs] = useState<Msg[]>([]);
@@ -38,6 +51,21 @@ export function AIChatPanel({ predictionId, className }: { predictionId?: string
     setMsgs([]);
   }, [predictionId]);
 
+  /** The most recent turns that fit the server's limits, starting with a user message. */
+  function window_(history: Msg[]): { role: Msg["role"]; content: string }[] {
+    const out: { role: Msg["role"]; content: string }[] = [];
+    let chars = 0;
+    for (let i = history.length - 1; i >= 0 && out.length < MAX_TURNS; i--) {
+      const { role, content } = history[i];
+      if (!content) continue;
+      if (chars + content.length > MAX_CHARS) break;
+      chars += content.length;
+      out.unshift({ role, content });
+    }
+    while (out.length && out[0].role !== "user") out.shift();
+    return out;
+  }
+
   async function send(text: string) {
     if (!text.trim() || busy) return;
     const history = [...msgs, { role: "user" as const, content: text.trim() }];
@@ -50,18 +78,18 @@ export function AIChatPanel({ predictionId, className }: { predictionId?: string
     try {
       for await (const ev of postSSE(
         "/api/v1/ai/chat",
-        { messages: history.map(({ role, content }) => ({ role, content })), prediction_id: predictionId ?? null },
+        { messages: window_(history), prediction_id: predictionId ?? null },
         abort.current.signal,
       )) {
         if (ev.event === "token") patch((m) => ({ ...m, content: m.content + String(ev.data.text ?? "") }));
         else if (ev.event === "tool") patch((m) => ({ ...m, tools: [...(m.tools ?? []), String(ev.data.name)] }));
         else if (ev.event === "verification") patch((m) => ({ ...m, notice: String(ev.data.notice) }));
         else if (ev.event === "refusal") patch((m) => ({ ...m, error: String(ev.data.detail) }));
-        else if (ev.event === "error") patch((m) => ({ ...m, error: `${ev.data.code}: ${ev.data.detail}` }));
+        else if (ev.event === "error") patch((m) => ({ ...m, error: String(ev.data.detail ?? "The assistant could not answer. Please try again.") }));
       }
     } catch (e) {
       if (!(e instanceof DOMException && e.name === "AbortError"))
-        patch((m) => ({ ...m, error: e instanceof ApiError ? e.detail : "Stream failed" }));
+        patch((m) => ({ ...m, error: e instanceof ApiError ? e.detail : "The answer was interrupted. Please try again." }));
     } finally {
       setBusy(false);
       abort.current = null;
@@ -75,7 +103,7 @@ export function AIChatPanel({ predictionId, className }: { predictionId?: string
           <div className="space-y-3 py-6 text-center">
             <Bot className="mx-auto h-8 w-8 text-brand" />
             <p className="text-sm text-muted">
-              {predictionId ? "Ask about the selected prediction. Answers are grounded in its evidence pack." : "Ask about methodology, or open a prediction to discuss it."}
+              {predictionId ? "Ask about the selected forecast. Answers are based only on its own data." : "Ask how the forecasts work, or pick a forecast to discuss it."}
             </p>
             <div className="flex flex-wrap justify-center gap-2">
               {(predictionId ? SUGGESTIONS : SUGGESTIONS.slice(2, 3)).map((s) => (
@@ -90,7 +118,7 @@ export function AIChatPanel({ predictionId, className }: { predictionId?: string
           <div key={i} className={cn("max-w-[90%] rounded-lg px-3 py-2 text-sm", m.role === "user" ? "ml-auto bg-brand/15" : "bg-surface-hover")}>
             {m.tools && m.tools.length > 0 && (
               <p className="mb-1 flex items-center gap-1 text-[11px] text-muted">
-                <Wrench className="h-3 w-3" /> {m.tools.join(", ")}
+                <Wrench className="h-3 w-3" /> Looked up: {[...new Set(m.tools.map((t) => TOOL_LABEL[t] ?? "data"))].join(", ")}
               </p>
             )}
             <p className="whitespace-pre-wrap leading-relaxed">
@@ -116,6 +144,7 @@ export function AIChatPanel({ predictionId, className }: { predictionId?: string
         <input
           value={input}
           onChange={(e) => setInput(e.target.value)}
+          maxLength={MAX_MESSAGE}
           placeholder="Ask the research assistant…"
           className="h-10 flex-1 rounded-md border border-border bg-canvas px-3 text-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand/60"
         />

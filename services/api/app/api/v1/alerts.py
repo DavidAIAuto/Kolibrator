@@ -1,6 +1,7 @@
 """In-app alert feed (Phase 4): list, mark read, and a live SSE stream per user."""
 
 import asyncio
+import contextlib
 import json
 import uuid
 from collections.abc import AsyncIterator
@@ -13,7 +14,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.alerts.delivery import in_app_channel
 from app.api.deps import CurrentUser
-from app.core.exceptions import NotFoundError
+from app.core.exceptions import NotFoundError, RateLimitedError
 from app.core.logging import get_logger
 from app.core.redis import get_redis
 from app.db.models import AlertLog
@@ -26,6 +27,7 @@ DB = Annotated[AsyncSession, Depends(get_db)]
 log = get_logger(__name__)
 
 HEARTBEAT_S = 25.0
+MAX_STREAMS_PER_USER = 5  # a few tabs; each stream holds a Redis connection
 
 
 def to_out(a: AlertLog) -> AlertOut:
@@ -77,9 +79,19 @@ async def stream_alerts(request: Request, user: CurrentUser) -> StreamingRespons
     """New alerts as they are delivered (`event: alert`), plus heartbeats. Authenticated
     once at connect; the client reconnects when the stream ends."""
     channel = in_app_channel(user.id)
+    slots = f"aq:sse:{user.id}"
+    r = get_redis()
+    try:
+        n = int(await r.incr(slots))
+        await r.expire(slots, 3600)
+    except Exception:  # Redis down: the stream could not work anyway
+        raise RateLimitedError("Live alerts are unavailable right now") from None
+    if n > MAX_STREAMS_PER_USER:
+        await r.decr(slots)
+        raise RateLimitedError("Too many open alert connections. Close some tabs.")
 
     async def events() -> AsyncIterator[str]:
-        pubsub = get_redis().pubsub()
+        pubsub = r.pubsub()
         await pubsub.subscribe(channel)
         try:
             yield "event: ready\ndata: {}\n\n"
@@ -101,6 +113,8 @@ async def stream_alerts(request: Request, user: CurrentUser) -> StreamingRespons
         finally:
             await pubsub.unsubscribe(channel)
             await pubsub.aclose()  # type: ignore[no-untyped-call]
+            with contextlib.suppress(Exception):
+                await r.decr(slots)
 
     return StreamingResponse(
         events(),

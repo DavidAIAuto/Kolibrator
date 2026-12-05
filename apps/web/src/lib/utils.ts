@@ -25,3 +25,22 @@ export function fmtTime(iso: string | null | undefined, tz?: string | null): str
     return new Date(iso).toLocaleString(undefined, opts); // unknown timezone name
   }
 }
+
+const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+/** True for a well-formed id; ids from the URL are checked before they reach an API path. */
+export function isUuid(v: string | null | undefined): v is string {
+  return !!v && UUID_RE.test(v);
+}
+
+/** A same-site path to go to after sign-in, or "/". Rejects absolute and protocol-relative
+ * URLs, including the backslash form ("/\\evil.com") that browsers treat as "//evil.com". */
+export function safeNextPath(next: string | null | undefined): string {
+  if (!next || !next.startsWith("/") || next.startsWith("//") || next.includes("\\")) return "/";
+  try {
+    const u = new URL(next, "https://kolibrator.invalid");
+    return u.origin === "https://kolibrator.invalid" ? `${u.pathname}${u.search}${u.hash}` : "/";
+  } catch {
+    return "/";
+  }
+}

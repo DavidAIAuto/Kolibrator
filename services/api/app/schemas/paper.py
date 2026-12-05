@@ -4,7 +4,7 @@ import uuid
 from datetime import datetime
 from typing import Literal
 
-from pydantic import BaseModel, Field, model_validator
+from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 DomainGroup = Literal["TRADING", "SPORTS"]
 Side = Literal["BUY", "SELL"]
@@ -12,6 +12,7 @@ OrderType = Literal["MARKET", "LIMIT"]
 
 
 class PortfolioCreate(BaseModel):
+    model_config = ConfigDict(allow_inf_nan=False)
     name: str = Field(min_length=1, max_length=80)
     domain_group: DomainGroup = "TRADING"
     starting_capital: float = Field(default=10_000.0, ge=100.0, le=10_000_000.0)
@@ -33,6 +34,7 @@ class PortfolioSummary(BaseModel):
 
 
 class OrderRequest(BaseModel):
+    model_config = ConfigDict(allow_inf_nan=False)
     domain: Literal["FOREX", "STOCK"]
     symbol: str = Field(min_length=1, max_length=64)
     side: Side
@@ -118,10 +120,11 @@ class BetQuote(BaseModel):
 
 
 class BetRequest(BaseModel):
+    model_config = ConfigDict(allow_inf_nan=False)
     prediction_id: uuid.UUID
     selection: Literal["HOME", "DRAW", "AWAY"]
     bookmaker: str = Field(min_length=1, max_length=64)
-    stake: float = Field(gt=0)
+    stake: float = Field(gt=0, le=10_000_000)
 
 
 class BetOut(BaseModel):

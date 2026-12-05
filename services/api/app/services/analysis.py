@@ -80,7 +80,7 @@ async def analyze_forex(
     session: AsyncSession, symbol: str, horizon: str, user_id: uuid.UUID | None
 ) -> AnalysisOutcome:
     if horizon not in FX_HORIZONS:
-        raise InvalidRequest(f"horizon must be one of {FX_HORIZONS}")
+        raise InvalidRequest(f"Choose one of these time frames: {', '.join(FX_HORIZONS)}")
     inst = await mrepo.get_instrument(session, "FOREX", symbol)
     if inst is None:
         raise NotFoundError(f"Unknown FX pair {symbol}")
@@ -160,7 +160,7 @@ async def analyze_stock(
     session: AsyncSession, symbol: str, horizon: str, user_id: uuid.UUID | None
 ) -> AnalysisOutcome:
     if horizon not in STOCK_HORIZONS:
-        raise InvalidRequest(f"horizon must be one of {STOCK_HORIZONS}")
+        raise InvalidRequest(f"Choose one of these time frames: {', '.join(STOCK_HORIZONS)}")
     inst = await mrepo.get_instrument(session, "STOCK", symbol)
     if inst is None:
         raise NotFoundError(f"Unknown stock {symbol}")
@@ -253,11 +253,11 @@ async def analyze_fixture(
 ) -> AnalysisOutcome:
     fx = await session.get(SportsFixture, fixture_id)
     if fx is None:
-        raise NotFoundError("Unknown fixture")
+        raise NotFoundError("Match not found")
     if fx.status in ("PST", "CANC"):
-        raise InvalidRequest(f"Fixture is {fx.status}; no pre-match forecast issued")
+        raise InvalidRequest("This match was postponed or cancelled, so there is no forecast")
     if fx.kickoff_at <= datetime.now(UTC):
-        raise InvalidRequest("Kick-off has passed; pre-match forecasts are closed")
+        raise InvalidRequest("The match has kicked off, so pre-match forecasts are closed")
     teams = {
         i.id: i
         for i in (

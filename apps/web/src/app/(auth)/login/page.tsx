@@ -7,6 +7,7 @@ import { Suspense, useState, type FormEvent } from "react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { ApiError } from "@/lib/api-client";
+import { safeNextPath } from "@/lib/utils";
 import { useAuth } from "@/stores/auth";
 import { AuthCard, Field, FormError } from "../AuthCard";
 
@@ -24,7 +25,7 @@ function LoginForm() {
     setError(null);
     try {
       await login({ email: String(form.get("email")), password: String(form.get("password")) });
-      router.replace(next && next.startsWith("/") && !next.startsWith("//") ? next : "/");
+      router.replace(safeNextPath(next));
     } catch (err) {
       setError(err instanceof ApiError ? err.detail : "Sign-in failed");
     } finally {

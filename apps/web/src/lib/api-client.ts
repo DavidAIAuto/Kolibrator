@@ -58,7 +58,8 @@ async function toApiError(res: Response): Promise<ApiError> {
   try {
     const body = await res.json();
     if (typeof body.detail === "string") detail = body.detail;
-    else if (Array.isArray(body.detail)) detail = body.detail.map((d: { msg: string }) => d.msg).join("; ");
+    else if (Array.isArray(body.detail))
+      detail = body.detail.map((d: { msg: string }) => d.msg.replace(/^Value error, /, "")).join("; ");
     code = body.code;
   } catch {
     /* non-JSON body */
@@ -76,7 +77,7 @@ export async function apiFetch(path: string, init: RequestInit = {}, retry = tru
   try {
     res = await fetch(`${API_URL}${path}`, { ...init, headers, credentials: "include" });
   } catch {
-    throw new ApiError(0, "Cannot reach the KOLIBRATOR API. Is the backend running?");
+    throw new ApiError(0, "Can't connect to KOLIBRATOR right now. Check your internet connection and try again in a moment.");
   }
   if (res.status === 401 && retry && !path.startsWith("/api/v1/auth/")) {
     if (await refreshAccessToken()) return apiFetch(path, init, false);

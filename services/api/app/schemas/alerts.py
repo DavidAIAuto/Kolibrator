@@ -6,7 +6,7 @@ from datetime import datetime
 from typing import Annotated, Literal
 from zoneinfo import available_timezones
 
-from pydantic import BaseModel, Field, field_validator
+from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 MAX_RULES_PER_ITEM = 10
 
@@ -16,6 +16,7 @@ def _rule_id() -> str:
 
 
 class _RuleBase(BaseModel):
+    model_config = ConfigDict(allow_inf_nan=False)  # Infinity cannot be stored in JSONB
     id: str = Field(default_factory=_rule_id, pattern=r"^[a-f0-9]{8}$")
     enabled: bool = True
 

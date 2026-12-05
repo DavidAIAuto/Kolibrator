@@ -13,10 +13,13 @@ import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import type { PredictionListItem, PredictionResponse } from "@/lib/api-types";
 import { useApi } from "@/lib/hooks";
-import { OUTCOME_TEXT, pct, toView } from "@/lib/prediction-view";
-import { cn } from "@/lib/utils";
+import { OUTCOME_LABEL, OUTCOME_TEXT, pct, toView } from "@/lib/prediction-view";
+import { cn, fmtTime } from "@/lib/utils";
+import { useAuth } from "@/stores/auth";
 
 const DOMAINS = ["ALL", "FOREX", "STOCK", "SPORTS"] as const;
+const DOMAIN_LABEL: Record<string, string> = { FOREX: "Forex", STOCK: "Stocks", SPORTS: "Football" };
+const FRESH_LABEL: Record<string, string> = { LIVE: "Live", DELAYED_15M: "15 min delay", EOD: "End of day", STALE: "Out of date", UNAVAILABLE: "Unavailable" };
 const CONF_TONE: Record<string, string> = { LOW: "text-bear", MODERATE: "text-warn", HIGH: "text-bull" };
 
 function Detail({ id, onClose }: { id: string; onClose: () => void }) {
@@ -27,7 +30,6 @@ function Detail({ id, onClose }: { id: string; onClose: () => void }) {
         <div className="mb-4 flex items-center justify-between gap-3">
           <div>
             <h2 className="text-lg font-semibold">{p?.evidence_pack.asset_label ?? "Prediction"}</h2>
-            <p className="num text-xs text-muted">{id}</p>
           </div>
           <div className="flex items-center gap-2">
             {p && <AIChatDrawer predictionId={p.id} />}
@@ -42,10 +44,6 @@ function Detail({ id, onClose }: { id: string; onClose: () => void }) {
             <Card className="p-4"><FourMetricsGrid view={toView(p.evidence_pack, p.predicted_outcome, p.expires_at, p)} /></Card>
             <EvidenceSections pack={p.evidence_pack} />
             <ExplanationCard predictionId={p.id} initial={p.ai_explanation} />
-            <details className="rounded-lg border border-border bg-surface p-4 text-xs">
-              <summary className="cursor-pointer text-sm font-medium">Raw evidence pack (immutable audit snapshot)</summary>
-              <pre className="num mt-3 max-h-96 overflow-auto whitespace-pre-wrap text-muted">{JSON.stringify(p.evidence_pack, null, 2)}</pre>
-            </details>
           </div>
         )}
       </aside>
@@ -54,6 +52,7 @@ function Detail({ id, onClose }: { id: string; onClose: () => void }) {
 }
 
 export default function PredictionsPage() {
+  const tz = useAuth((s) => s.user?.timezone);
   const [domain, setDomain] = useState<(typeof DOMAINS)[number]>("ALL");
   const [open, setOpen] = useState<string | null>(null);
   const q = domain === "ALL" ? "" : `&domain=${domain}`;
@@ -63,7 +62,7 @@ export default function PredictionsPage() {
     <>
       <PageHeader
         title="Predictions & Signals"
-        description="Every recorded forecast with its four separate metrics. Abstentions are recorded too: declining to forecast is part of the track record."
+        description="Every forecast you have run, newest first. Times the model declined to forecast are listed too, because holding back is part of an honest track record."
         right={<Button variant="outline" size="sm" onClick={reload}><RefreshCw className={cn("h-3.5 w-3.5", loading && "animate-spin")} /> Refresh</Button>}
       />
       <div className="mb-4"><Segmented options={DOMAINS} value={domain} onChange={setDomain} /></div>
@@ -71,26 +70,26 @@ export default function PredictionsPage() {
         <table className="w-full text-sm">
           <thead className="text-[11px] uppercase tracking-wider text-muted">
             <tr className="border-b border-border">
-              {["Created", "Asset", "Domain", "Horizon", "Outcome", "Top p", "Confidence", "Data quality", "Freshness", "Expires"].map((h) => (
+              {["Created", "Asset", "Market", "Time frame", "Forecast", "Chance", "Confidence", "Data quality", "Data", "Settles"].map((h) => (
                 <th key={h} className="whitespace-nowrap px-4 py-2 text-left font-medium">{h}</th>
               ))}
             </tr>
           </thead>
           <tbody className="num">
             {error && <tr><td colSpan={10} className="px-4 py-6 text-bear">{error}</td></tr>}
-            {data?.length === 0 && <tr><td colSpan={10} className="px-4 py-6 text-muted">No predictions yet. Run an analysis on the Forex, Stocks or Sports page.</td></tr>}
+            {data?.length === 0 && <tr><td colSpan={10} className="px-4 py-6 text-muted">No forecasts yet. Run one on the Forex, Stocks or Sports page.</td></tr>}
             {data?.map((p) => (
               <tr key={p.id} onClick={() => setOpen(p.id)} className="cursor-pointer border-b border-border/60 hover:bg-surface-hover">
-                <td className="whitespace-nowrap px-4 py-2 text-muted">{new Date(p.created_at).toLocaleString()}</td>
+                <td className="whitespace-nowrap px-4 py-2 text-muted">{fmtTime(p.created_at, tz)}</td>
                 <td className="px-4 py-2 font-sans">{p.asset_label}</td>
-                <td className="px-4 py-2 text-muted">{p.domain}</td>
+                <td className="px-4 py-2 font-sans text-muted">{DOMAIN_LABEL[p.domain] ?? p.domain}</td>
                 <td className="px-4 py-2">{p.horizon}</td>
-                <td className={cn("px-4 py-2 font-semibold", OUTCOME_TEXT[p.predicted_outcome])}>{p.predicted_outcome}</td>
+                <td className={cn("px-4 py-2 font-sans font-semibold", OUTCOME_TEXT[p.predicted_outcome])}>{OUTCOME_LABEL[p.predicted_outcome] ?? p.predicted_outcome}</td>
                 <td className="px-4 py-2">{pct(p.top_probability)}</td>
-                <td className={cn("px-4 py-2", CONF_TONE[p.model_confidence_label])}>{p.model_confidence_score.toFixed(0)} {p.model_confidence_label}</td>
-                <td className="px-4 py-2">{p.data_quality_score.toFixed(2)}</td>
-                <td className="px-4 py-2 text-muted">{p.freshness}</td>
-                <td className="whitespace-nowrap px-4 py-2 text-muted">{new Date(p.expires_at).toLocaleString()}</td>
+                <td className={cn("px-4 py-2 font-sans", CONF_TONE[p.model_confidence_label])}>{p.abstained ? "—" : p.model_confidence_label.charAt(0) + p.model_confidence_label.slice(1).toLowerCase()}</td>
+                <td className="px-4 py-2">{pct(p.data_quality_score, 0)}</td>
+                <td className="px-4 py-2 font-sans text-muted">{FRESH_LABEL[p.freshness] ?? p.freshness}</td>
+                <td className="whitespace-nowrap px-4 py-2 text-muted">{fmtTime(p.expires_at, tz)}</td>
               </tr>
             ))}
           </tbody>

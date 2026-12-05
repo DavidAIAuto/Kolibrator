@@ -42,8 +42,8 @@ class VerificationResult:
     def notice(self) -> str:
         figs = ", ".join(v.token for v in self.violations)
         return (
-            f"Automated verification: {len(self.violations)} probability figure(s) ({figs}) "
-            "could not be matched to the engine's evidence pack and should be disregarded."
+            f"Automated check: {len(self.violations)} percentage(s) in this text ({figs}) "
+            "do not match the forecast's own figures. Please ignore them."
         )
 
 

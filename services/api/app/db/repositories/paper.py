@@ -26,9 +26,13 @@ async def count_portfolios(session: AsyncSession, user_id: uuid.UUID) -> int:
 
 
 async def get_portfolio(
-    session: AsyncSession, pid: uuid.UUID, user_id: uuid.UUID
+    session: AsyncSession, pid: uuid.UUID, user_id: uuid.UUID, *, lock: bool = False
 ) -> PaperPortfolio | None:
+    """`lock` holds the row until commit, so concurrent orders or bets on one portfolio are
+    applied one at a time (no double spend of cash or margin)."""
     q = select(PaperPortfolio).where(PaperPortfolio.id == pid, PaperPortfolio.user_id == user_id)
+    if lock:
+        q = q.with_for_update()
     return (await session.execute(q)).scalar_one_or_none()
 
 
@@ -47,10 +51,12 @@ async def orders_for(
 async def get_order(
     session: AsyncSession, order_id: uuid.UUID, user_id: uuid.UUID
 ) -> tuple[PaperPositionOrder, PaperPortfolio] | None:
+    """The order and its portfolio, both locked until commit (closing moves cash)."""
     q = (
         select(PaperPositionOrder, PaperPortfolio)
         .join(PaperPortfolio, PaperPortfolio.id == PaperPositionOrder.portfolio_id)
         .where(PaperPositionOrder.id == order_id, PaperPortfolio.user_id == user_id)
+        .with_for_update()
     )
     row = (await session.execute(q)).first()
     return (row[0], row[1]) if row else None
