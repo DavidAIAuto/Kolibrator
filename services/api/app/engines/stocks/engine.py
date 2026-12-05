@@ -9,10 +9,9 @@ import pandas as pd
 from pandas.tseries.offsets import BDay
 
 from app.engines.common.abstention import (
-    NO_EDGE_NOTE,
-    beats_baseline,
     binary_separation_ok,
     data_quality_score,
+    edge_block,
     evaluate_abstention,
     model_confidence,
     weak_signal_confidence,
@@ -188,7 +187,7 @@ def analyze_stock(
         horizon=horizon,
         probs=probs or None,
         separation_ok=binary_separation_ok(probs, MIN_SEPARATION) if probs else True,
-        extra_block=None
+        extra_block=edge_block(model.validation)
         if model is not None
         else f"No validated stock model deployed for horizon {horizon} "
         "(run scripts/train_stocks.py)",
@@ -197,11 +196,6 @@ def analyze_stock(
     if decision.weak_signal:
         conf = weak_signal_confidence(conf)
         conflicts.insert(0, weak_signal_note(probs))
-    if not decision.abstained and model is not None and not beats_baseline(model.validation):
-        # Confidence must reflect the track record: a horizon with no proven edge is LOW.
-        conf = weak_signal_confidence(conf)
-        if NO_EDGE_NOTE not in conflicts:
-            conflicts.append(NO_EDGE_NOTE)
     invalidation = []
     if expected_range and predicted == "UP":
         invalidation.append(f"Close below {expected_range['lower_1sigma']:.2f} (−1σ) before expiry")

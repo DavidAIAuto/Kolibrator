@@ -325,7 +325,7 @@ def test_sports_engine_end_to_end() -> None:
         "test",
         [],
         {"params": {"EPL": params}},
-        {"brier": 0.6, "log_loss": 1.0, "sample_size": 120},
+        {"brier": 0.6, "log_loss": 1.0, "sample_size": 120, "base_rate_brier": 0.63},
     )
     kickoff = datetime(2026, 11, 22, 15, tzinfo=UTC)
     ctx = FixtureContext(
@@ -438,3 +438,137 @@ def test_confidence_reflects_track_record() -> None:
     assert not beats_baseline({"brier": 0.50, "base_rate_brier": 0.4997})  # no edge
     assert not beats_baseline({})  # unproven counts as no edge
     assert not beats_baseline(None)
+
+
+# ------------------------------------------------------------------ no proven edge → no call
+def test_edge_block_reason() -> None:
+    from app.engines.common.abstention import NO_EDGE_REASON, edge_block
+
+    assert edge_block({"brier": 0.49, "base_rate_brier": 0.55}) is None
+    assert edge_block({"brier": 0.5000, "base_rate_brier": 0.4997}) == NO_EDGE_REASON
+    assert edge_block(None) == NO_EDGE_REASON
+
+
+def _stock_model_and_inputs() -> tuple[ModelArtifact, StockInputs, datetime]:
+    d = synthetic_ohlc(900, "1D", seed=31, price=120.0, vol=0.015, volume=True)
+    spy = synthetic_ohlc(900, "1D", seed=32, price=500.0, vol=0.01, volume=True)
+    X = tc.technical_features(d, spy)
+    y = tc.direction_labels(d, "1w").reindex(X.index)
+    ok = y.notna() & X["ema200_dist"].notna()
+    wf = train_walk_forward(
+        X[ok],
+        y[ok].to_numpy(dtype=np.int64),
+        ["DOWN", "UP"],
+        n_splits=3,
+        gap=5,
+        params={"n_estimators": 40},
+    )
+    art = ModelArtifact(
+        "STOCK",
+        "stk_lgbm_1w",
+        "t",
+        wf.feature_names,
+        {"model": wf.model, "calibrator": wf.calibrator},
+        wf.validation,
+    )
+    as_of = (d.index[-1] + pd.Timedelta(hours=22)).to_pydatetime()
+    inputs = StockInputs(
+        "SYN",
+        d,
+        spy,
+        fundamentals=[],
+        peer_metrics=[],
+        next_earnings=None,
+        earnings_feed_ok=True,
+        past_earnings=[],
+    )
+    return art, inputs, as_of
+
+
+def test_stock_without_edge_abstains_with_plain_reason() -> None:
+    from dataclasses import replace
+
+    from app.engines.common.abstention import NO_EDGE_REASON
+
+    art, inputs, as_of = _stock_model_and_inputs()
+    no_edge = replace(
+        art, validation={"brier": 0.5000, "base_rate_brier": 0.4994, "sample_size": 28785}
+    )
+    r = analyze_stock(
+        inputs=inputs,
+        horizon="1w",
+        model=no_edge,
+        freshness=FreshnessStatus.EOD,
+        provider_timestamps={},
+        as_of=as_of,
+    )
+    assert r.abstention.abstained and r.abstention.reason == NO_EDGE_REASON
+    assert r.predicted_outcome == "ABSTAIN"
+    assert r.expected_range is not None  # the price range is still reported
+
+    edge = replace(art, validation={"brier": 0.48, "base_rate_brier": 0.50, "sample_size": 28785})
+    r2 = analyze_stock(
+        inputs=inputs,
+        horizon="1w",
+        model=edge,
+        freshness=FreshnessStatus.EOD,
+        provider_timestamps={},
+        as_of=as_of,
+    )
+    assert r2.abstention.reason != NO_EDGE_REASON
+
+
+def test_forex_without_edge_abstains(
+    fx_setup: tuple[dict[str, pd.DataFrame], ModelArtifact, datetime],
+) -> None:
+    from dataclasses import replace
+
+    from app.engines.common.abstention import NO_EDGE_REASON
+
+    frames, art, as_of = fx_setup
+    no_edge = replace(art, validation={"brier": 0.60, "base_rate_brier": 0.55})
+    r = analyze_forex(
+        meta=EURUSD,
+        horizon="1h",
+        frames=frames,
+        freshness=FreshnessStatus.LIVE,
+        provider_timestamps={},
+        events=[],
+        model=no_edge,
+        as_of=as_of,
+    )
+    assert r.abstention.abstained and r.abstention.reason == NO_EDGE_REASON
+
+
+def test_sports_without_edge_falls_back_to_bookmaker_consensus() -> None:
+    from tests.unit.test_dixon_coles import _simulate
+
+    params = dc.fit_dixon_coles(_simulate(seasons=2)[0], xi=0.0)
+    art = ModelArtifact(
+        "SPORTS",
+        "dixon_coles",
+        "t",
+        [],
+        {"params": {"EPL": params}},
+        {"brier": 0.66, "base_rate_brier": 0.63, "sample_size": 120},
+    )
+    kickoff = datetime(2026, 11, 22, 15, tzinfo=UTC)
+    ctx = FixtureContext("fx2", "EPL", "T10", "T01", "Ten FC", "One FC", kickoff, False)
+    hist = [
+        sf.TeamMatch(t, "X", kickoff - timedelta(days=4 * i + 3), True, 1, 1, 1.2, 1.1)
+        for t in ("T10", "T01")
+        for i in range(8)
+    ]
+    odds = [
+        OddsQuote("pinnacle", s, o) for s, o in (("HOME", 1.70), ("DRAW", 3.90), ("AWAY", 5.20))
+    ]
+    r = analyze_fixture(
+        ctx=ctx,
+        inputs=SportsInputs(hist, odds, home_absences=[], away_absences=[]),
+        model=art,
+        freshness=FreshnessStatus.LIVE,
+        provider_timestamps={},
+        as_of=kickoff - timedelta(hours=5),
+    )
+    assert r.domain_metrics.get("forecast_source") == "bookmaker_consensus"
+    assert "dixon_coles" not in r.sub_models and "market_devigged" in r.sub_models

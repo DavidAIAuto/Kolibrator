@@ -10,8 +10,8 @@ export function AbstentionBanner({ reason }: { reason: string | null }) {
         <p className="text-sm font-semibold text-warn">No forecast for this one</p>
         <p className="mt-1 text-sm text-fg/90">{abstentionText(reason)}</p>
         <p className="mt-2 text-xs text-muted">
-          This is deliberate: we only hold back when something important is missing (a tested model, reliable data) or a major
-          scheduled event is about to move the price. Weak but valid signals are still shown, marked as a slight lean.
+          This is deliberate: we hold back when something important is missing (reliable data, or a model that has proven it beats
+          guessing) or a major scheduled event is about to move the price. Weak but valid signals are still shown, marked as a slight lean.
         </p>
       </div>
     </div>

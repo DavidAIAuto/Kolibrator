@@ -13,8 +13,10 @@ export function EvidenceSections({ pack }: { pack: EvidencePack }) {
       <Card>
         <CardHeader title="What drives this forecast" subtitle="The factors that weighed most, and which way they point" />
         <ul className="divide-y divide-border">
-          {pack.top_drivers.length === 0 && <li className="px-4 py-3 text-sm text-muted">Not available for this forecast.</li>}
-          {pack.top_drivers.map((d) => {
+          {(pack.abstained || pack.top_drivers.length === 0) && (
+            <li className="px-4 py-3 text-sm text-muted">{pack.abstained ? "No forecast was issued, so there are no drivers to show." : "Not available for this forecast."}</li>
+          )}
+          {!pack.abstained && pack.top_drivers.map((d) => {
             const Icon = DIR_ICON[d.direction];
             return (
               <li key={d.feature_name} className="flex items-center gap-3 px-4 py-2.5">

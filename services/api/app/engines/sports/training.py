@@ -5,6 +5,7 @@ Validation: for each of the last N weeks, refit using only matches kicked off be
 week and score that week's results (1X2 Brier / log loss / ECE). No future leakage.
 """
 
+import asyncio
 from collections.abc import Callable
 from datetime import UTC, datetime, timedelta
 from typing import Any
@@ -71,11 +72,13 @@ async def fit_and_register(
         if len(rows) < MIN_MATCHES:
             log(f"  – {lg.symbol}: {len(rows)} results, not enough to fit (consensus fallback)")
             continue
-        p, y = walk_forward_eval(rows, weeks)
+        # CPU-heavy fits run in a thread: the worker can share the API's process (one
+        # machine on the free tier), and fitting on the event loop would freeze the API.
+        p, y = await asyncio.to_thread(walk_forward_eval, rows, weeks)
         all_p += p
         all_y += y
         try:
-            fit = dc.fit_dixon_coles(srepo.to_dc_matches(rows, now))
+            fit = await asyncio.to_thread(dc.fit_dixon_coles, srepo.to_dc_matches(rows, now))
         except ValueError as exc:
             log(f"  ✗ {lg.symbol}: {exc}")
             continue

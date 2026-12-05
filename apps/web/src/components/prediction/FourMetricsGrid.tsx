@@ -61,18 +61,24 @@ export function FourMetricsGrid({ view }: { view: PredictionView }) {
       </div>
       <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
         <Tile title="Chances" hint="How likely each outcome is, according to the model. Adds up to 100%.">
-          {view.abstained && !Object.keys(view.probabilities).length ? (
-            <p className="text-sm text-muted">Not available</p>
+          {view.abstained ? (
+            <p className="text-sm text-muted">Not issued</p>
           ) : (
             <ProbabilityBar probabilities={view.probabilities} highlight={view.predictedOutcome} />
           )}
         </Tile>
         <Tile title="Confidence" hint="How clear-cut the model's view is: do its sub-models agree, and is one outcome well ahead? This is not a probability.">
-          <div className="flex items-baseline gap-2">
-            <span className="text-2xl font-semibold capitalize">{view.confidenceLabel.toLowerCase()}</span>
-            <span className="num whitespace-nowrap text-xs text-muted">{view.confidenceScore.toFixed(0)} / 100</span>
-          </div>
-          <div className="mt-2"><Meter value={view.confidenceScore} max={100} tone={CONF_TONE[view.confidenceLabel]} /></div>
+          {view.abstained ? (
+            <p className="text-sm text-muted">Not issued</p>
+          ) : (
+            <>
+              <div className="flex items-baseline gap-2">
+                <span className="text-2xl font-semibold capitalize">{view.confidenceLabel.toLowerCase()}</span>
+                <span className="num whitespace-nowrap text-xs text-muted">{view.confidenceScore.toFixed(0)} / 100</span>
+              </div>
+              <div className="mt-2"><Meter value={view.confidenceScore} max={100} tone={CONF_TONE[view.confidenceLabel]} /></div>
+            </>
+          )}
         </Tile>
         <Tile title="Data quality" hint="How fresh and complete the information behind this forecast is. Under 65% no forecast is issued.">
           <div className="flex items-baseline gap-2">

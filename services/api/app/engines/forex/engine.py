@@ -9,9 +9,8 @@ import pandas as pd
 
 from app.engines.common import indicators as ind
 from app.engines.common.abstention import (
-    NO_EDGE_NOTE,
-    beats_baseline,
     data_quality_score,
+    edge_block,
     evaluate_abstention,
     event_risk_penalty,
     fx_separation_ok,
@@ -211,7 +210,7 @@ def analyze_forex(
         imminent_binary_event=f"{imminent.currency} {imminent.event_name}" if imminent else None,
         separation_ok=fx_separation_ok(probs) if probs else True,
         extra_block=(
-            None
+            edge_block(model.validation)
             if model is not None
             else f"No validated FX model deployed for horizon {horizon} "
             f"(run scripts/train_forex.py)"
@@ -222,11 +221,6 @@ def analyze_forex(
     elif decision.weak_signal:
         conf = weak_signal_confidence(conf)
         conflicts.insert(0, weak_signal_note(probs))
-    if not decision.abstained and model is not None and not beats_baseline(model.validation):
-        # Confidence must reflect the track record: a horizon with no proven edge is LOW.
-        conf = weak_signal_confidence(conf)
-        if NO_EDGE_NOTE not in conflicts:
-            conflicts.append(NO_EDGE_NOTE)
 
     return EngineResult(
         domain=Domain.FOREX,

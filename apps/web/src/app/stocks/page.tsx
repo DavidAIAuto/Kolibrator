@@ -100,7 +100,7 @@ export default function StocksPage() {
               <CardHeader title="Price trend vs company results" subtitle={`Company results count for ${pct(dm.fundamental_weight ?? 0, 0)} of this forecast`} />
               <div className="space-y-4 p-4">
                 <div className="grid grid-cols-2 gap-3 text-center">
-                  <div className="rounded border border-border p-2"><p className="text-[10px] uppercase text-muted">Price trend</p><p className={cn("text-sm font-semibold", dm.technical_bias === "BULLISH" ? "text-bull" : dm.technical_bias === "BEARISH" ? "text-bear" : "text-muted")}>{dm.technical_bias === "BULLISH" ? "Positive" : dm.technical_bias === "BEARISH" ? "Negative" : "—"}</p></div>
+                  <div className="rounded border border-border p-2"><p className="text-[10px] uppercase text-muted">Price trend</p><p className={cn("text-sm font-semibold", res.evidence_pack.abstained ? "text-muted" : dm.technical_bias === "BULLISH" ? "text-bull" : dm.technical_bias === "BEARISH" ? "text-bear" : "text-muted")}>{res.evidence_pack.abstained ? "—" : dm.technical_bias === "BULLISH" ? "Positive" : dm.technical_bias === "BEARISH" ? "Negative" : "—"}</p></div>
                   <div className="rounded border border-border p-2"><p className="text-[10px] uppercase text-muted">Company results score</p><p className="num text-sm font-semibold">{dm.fundamental_score != null ? `${Math.round(dm.fundamental_score)} / 100` : "Not available"}</p></div>
                 </div>
                 {Object.entries((dm.fundamental_pillars ?? {}) as Record<string, number | null>).map(([k, v]) => <Pillar key={k} name={k} score={v} />)}

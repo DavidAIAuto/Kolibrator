@@ -127,9 +127,9 @@ def weak_signal_confidence(conf: "Confidence") -> "Confidence":
     )
 
 
-NO_EDGE_NOTE = (
-    "In testing, this model has not beaten a simple baseline for this horizon, so its lean "
-    "should be treated with caution"
+NO_EDGE_REASON = (
+    "No proven edge yet: tested on past data it had never seen, this model was not more "
+    "accurate than simply guessing the usual outcome, so it does not issue a forecast"
 )
 
 
@@ -140,6 +140,13 @@ def beats_baseline(validation: Mapping[str, object] | None) -> bool:
         return False
     brier, base = validation.get("brier"), validation.get("base_rate_brier")
     return isinstance(brier, int | float) and isinstance(base, int | float) and brier < base
+
+
+def edge_block(validation: Mapping[str, object] | None) -> str | None:
+    """Abstention reason for a deployed model with no proven out-of-sample edge, else None.
+    A model that cannot beat the base rate would only repeat it (e.g. every stock at "up
+    54.6%", which is just how often stocks rise), so it must not issue directional calls."""
+    return None if beats_baseline(validation) else NO_EDGE_REASON
 
 
 def weak_signal_note(probs: Mapping[str, float]) -> str:

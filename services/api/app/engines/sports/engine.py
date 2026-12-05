@@ -8,6 +8,7 @@ from typing import Any, cast
 from app.engines.common.abstention import (
     DataQuality,
     data_quality_score,
+    edge_block,
     evaluate_abstention,
     model_confidence,
 )
@@ -94,6 +95,9 @@ def analyze_fixture(
         )
     elif not (params.has_team(ctx.home) and params.has_team(ctx.away)):
         block = "Not enough recent matches to rate one or both teams"
+    elif model is not None:
+        # Ratings without a proven edge fall back to the bookmakers' consensus below.
+        block = edge_block(model.validation)
 
     # Fallback: without ratings, the de-vigged bookmaker consensus is the best available
     # forecast. It is labelled as such and carries no claim of an independent edge.
