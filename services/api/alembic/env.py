@@ -14,7 +14,9 @@ config = context.config
 if config.config_file_name is not None:
     fileConfig(config.config_file_name)
 
-config.set_main_option("sqlalchemy.url", get_settings().database_url)
+# ConfigParser treats "%" as interpolation: escape it, or URL-encoded passwords (e.g. %40
+# for "@") make every migration fail.
+config.set_main_option("sqlalchemy.url", get_settings().database_url.replace("%", "%%"))
 target_metadata = Base.metadata
 
 # Schemas owned by extensions (TimescaleDB catalog, chunks, etc.) — never diff them.
