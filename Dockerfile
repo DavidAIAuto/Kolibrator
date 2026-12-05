@@ -1,3 +1,5 @@
+# KOLIBRATOR API and worker image. Built from the repository root (Fly.io and
+# docker-compose both use this file); only services/api goes into the image.
 FROM python:3.12-slim
 
 COPY --from=ghcr.io/astral-sh/uv:0.5.11 /uv /uvx /bin/
@@ -12,10 +14,10 @@ RUN apt-get update && apt-get install -y --no-install-recommends libgomp1 \
 
 WORKDIR /app
 
-COPY pyproject.toml uv.lock ./
+COPY services/api/pyproject.toml services/api/uv.lock ./
 RUN uv sync --frozen --no-dev
 
-COPY . .
+COPY services/api/ ./
 
 # Run as an unprivileged user; it owns the artifacts dir so training can write models.
 RUN useradd --create-home --uid 10001 app \

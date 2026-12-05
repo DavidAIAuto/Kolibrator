@@ -1,0 +1,12 @@
+# Build context is the repository root, but only the API goes into the image.
+*
+!services/api
+services/api/.venv
+services/api/**/__pycache__
+services/api/.mypy_cache
+services/api/.ruff_cache
+services/api/.pytest_cache
+services/api/artifacts/models/*
+services/api/tests
+services/api/.env
+services/api/.env.*

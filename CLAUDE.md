@@ -8,6 +8,7 @@ KOLIBRATOR: probabilistic predictions for forex, stocks and football, with an LL
 - `services/api`: Python 3.12 FastAPI backend, ARQ worker, quant engines (managed with `uv`)
 - `apps/web`: Next.js 15 / React 19 / Tailwind 4 frontend (npm)
 - `docker-compose.yml`: TimescaleDB (pg16), Redis, api, worker, web. Config comes from `.env` (template: `.env.example`).
+- `Dockerfile` (repo root, root build context, only `services/api` goes in) builds the API/worker image for both docker-compose and Fly.io; `fly.toml` deploys the API as app `kolibrator` (secrets via `fly secrets set`, never in the file). The website is deployed separately on Vercel from `apps/web`.
 
 Code comments refer to spec sections (`§1.2`, `§7.1`, …) and to delivery phases: 3 = grading, history replay, performance; 4 = watchlists, alerts, settings; 5 = paper trading and betting. All are built.
 

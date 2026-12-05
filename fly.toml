@@ -1,0 +1,48 @@
+# Fly.io config for the KOLIBRATOR API (the website is hosted on Vercel).
+# Image: ./Dockerfile, built from the repository root.
+#
+# Secrets (set with `fly secrets set -a kolibrator NAME=value`, never in this file):
+#   JWT_SECRET_KEY (required in production), DATABASE_URL (Postgres with TimescaleDB
+#   and pgvector, postgresql+asyncpg://...), REDIS_URL, CORS_ORIGINS and APP_URL (the
+#   Vercel site's https:// address), and the provider/LLM API keys from .env.example.
+#
+# Once DATABASE_URL and REDIS_URL point at real services:
+#   - run migrations: fly ssh console -a kolibrator -C "alembic upgrade head"
+#   - add the background worker by adding a [processes] section, e.g.
+#       app = "sh -c 'exec uvicorn app.main:app --host 0.0.0.0 --port 8000 --proxy-headers'"
+#       worker = "arq app.workers.settings.WorkerSettings"
+#     and `processes = ["app"]` under [http_service].
+
+app = "kolibrator"
+primary_region = "iad"
+
+[build]
+  dockerfile = "Dockerfile"
+
+[env]
+  ENVIRONMENT = "production"
+  PORT = "8000"
+  # Machines are only reached through Fly's proxy, which sets X-Forwarded-For.
+  FORWARDED_ALLOW_IPS = "*"
+  # The web app (Vercel) and this API are on different sites.
+  COOKIE_SAMESITE = "none"
+
+[http_service]
+  internal_port = 8000
+  force_https = true
+  auto_stop_machines = "stop"
+  auto_start_machines = true
+  min_machines_running = 0
+
+  [[http_service.checks]]
+    grace_period = "30s"
+    interval = "30s"
+    method = "GET"
+    path = "/health"
+    timeout = "5s"
+
+[[vm]]
+  # pandas, scikit-learn and LightGBM need more than the 256 MB default.
+  memory = "1gb"
+  cpu_kind = "shared"
+  cpus = 1
