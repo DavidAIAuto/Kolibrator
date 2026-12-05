@@ -3,8 +3,8 @@
 #
 # Secrets (set with `fly secrets set -a kolibrator NAME=value`, never in this file):
 #   JWT_SECRET_KEY (required in production), DATABASE_URL (Postgres with pgvector;
-#   TimescaleDB optional; postgresql+asyncpg://...), REDIS_URL, CORS_ORIGINS and APP_URL (the
-#   Vercel site's https:// address), and the provider/LLM API keys from .env.example.
+#   TimescaleDB optional; postgresql+asyncpg://...), REDIS_URL, and the provider/LLM API keys
+#   from .env.example. (CORS_ORIGINS and APP_URL are public and set under [env].)
 #
 # Free-tier layout (fits Fly's $5/month allowance): ONE always-on 512 MB machine runs
 # the API and the background worker together (RUN_WORKER_IN_API), with trained models on
@@ -32,6 +32,9 @@ swap_size_mb = 1024
   # The web app (Vercel) and this API are on different sites.
   COOKIE_SAMESITE = "none"
   RUN_WORKER_IN_API = "true"
+  # The website on Vercel: allowed to call this API, and used for links in alerts.
+  CORS_ORIGINS = "https://kolibrator.vercel.app"
+  APP_URL = "https://kolibrator.vercel.app"
 
 [mounts]
   source = "kolibrator_models"
