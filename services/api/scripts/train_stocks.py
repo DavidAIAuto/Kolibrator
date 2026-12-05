@@ -27,14 +27,22 @@ async def main(horizons: list[str], backfill: bool, activate: bool) -> None:
         # Training basket = the core universe (≈60 large caps across sectors + ETFs); the
         # full listing is thousands of symbols, far beyond the free data plan.
         insts = await universe.core_instruments(s, "STOCK")
-        spy = next((i for i in insts if i.symbol == universe.BENCHMARK), None)
+        # Load the benchmark directly (not via the core list, which skips inactive rows):
+        # without it the market-relative features would silently be all missing.
+        spy = await mrepo.get_instrument(s, "STOCK", universe.BENCHMARK)
+        if spy is None:
+            raise SystemExit(f"✗ benchmark {universe.BENCHMARK} is not in the database")
         if backfill:
             for inst in insts:
                 print(f"  ↓ {inst.symbol} 1d: {await backfill_bars(s, inst, '1d')} bars")
                 if inst.asset_class_tier == "US_EQUITY":
                     ok = await sync_fundamentals(s, inst)
                     print(f"  ↓ {inst.symbol} fundamentals: {'ok' if ok else 'unavailable'}")
-        spy_df = await mrepo.load_ohlcv(s, spy.id, "1d", limit=6000) if spy else None
+        if backfill and spy not in insts:
+            print(f"  ↓ {spy.symbol} 1d: {await backfill_bars(s, spy, '1d')} bars")
+        spy_df = await mrepo.load_ohlcv(s, spy.id, "1d", limit=6000)
+        if len(spy_df) < 400:
+            raise SystemExit(f"✗ only {len(spy_df)} {spy.symbol} bars; run with --backfill")
         frames = {}
         for inst in insts:
             if inst.asset_class_tier != "US_EQUITY":
