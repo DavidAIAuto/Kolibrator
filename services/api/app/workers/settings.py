@@ -6,11 +6,9 @@ cover only the core universe (app/services/universe.py); any other instrument's 
 fetched when it is analysed.
 """
 
-import os
 from datetime import UTC, datetime
 from typing import Any, ClassVar
 
-import httpx
 from arq import cron
 from arq.connections import RedisSettings
 
@@ -141,20 +139,6 @@ async def mark_paper(ctx: dict[str, Any]) -> dict[str, int]:
     return out
 
 
-async def keep_awake(ctx: dict[str, Any]) -> None:
-    """On Fly.io, call our own public URL once a minute. The machine is stopped after a few
-    minutes without traffic through Fly's proxy (seen even with auto-stop off on the free
-    plan), which would halt this worker's schedule. Health checks don't count as traffic."""
-    app = os.environ.get("FLY_APP_NAME")
-    if not app:
-        return
-    try:
-        async with httpx.AsyncClient(timeout=10.0) as c:
-            await c.get(f"https://{app}.fly.dev/health")
-    except httpx.HTTPError as exc:
-        log.warning("keep_awake_failed", error=type(exc).__name__)
-
-
 async def startup(ctx: dict[str, Any]) -> None:
     configure_logging()
     ctx["settings"] = get_settings()
@@ -176,7 +160,6 @@ class WorkerSettings:
         refresh_watched,
         poll_telegram,
         mark_paper,
-        keep_awake,
     ]
     cron_jobs: ClassVar[list[Any]] = [
         cron(sync_market_data, minute=set(range(0, 60, 5)), run_at_startup=False),
@@ -189,7 +172,6 @@ class WorkerSettings:
         cron(refresh_watched, minute={14, 44}, run_at_startup=False),
         cron(poll_telegram, minute=set(range(60)), run_at_startup=False),
         cron(mark_paper, minute={4, 19, 34, 49}, run_at_startup=False),
-        cron(keep_awake, minute=set(range(60)), run_at_startup=True),
     ]
     on_startup = startup
     on_shutdown = shutdown
