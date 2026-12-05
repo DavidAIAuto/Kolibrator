@@ -14,3 +14,14 @@ export function relativeTime(iso: string | null | undefined, now: Date = new Dat
   if (secs < 86400) return `${Math.floor(secs / 3600)}h ago`;
   return `${Math.floor(secs / 86400)}d ago`;
 }
+
+/** Date and time in the user's chosen timezone (falls back to the browser's). */
+export function fmtTime(iso: string | null | undefined, tz?: string | null): string {
+  if (!iso) return "—";
+  const opts: Intl.DateTimeFormatOptions = { dateStyle: "medium", timeStyle: "short" };
+  try {
+    return new Date(iso).toLocaleString(undefined, tz ? { ...opts, timeZone: tz } : opts);
+  } catch {
+    return new Date(iso).toLocaleString(undefined, opts); // unknown timezone name
+  }
+}

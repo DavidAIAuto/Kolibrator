@@ -26,12 +26,18 @@ interface AuthState {
   login: (body: LoginRequest) => Promise<void>;
   register: (body: RegisterRequest) => Promise<void>;
   logout: () => Promise<void>;
+  setTimezone: (tz: string) => void;
 }
 
 export const useAuth = create<AuthState>((set, get) => ({
   accessToken: null,
   user: null,
   status: "unknown",
+
+  setTimezone: (tz) => {
+    const u = get().user;
+    if (u) set({ user: { ...u, timezone: tz } });
+  },
 
   // On page load: exchange the httpOnly refresh cookie for an access token.
   bootstrap: async () => {

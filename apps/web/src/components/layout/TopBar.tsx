@@ -1,8 +1,9 @@
 "use client";
 
-import { Bell, LogOut, Menu } from "lucide-react";
+import { LogOut, Menu } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { Button } from "@/components/ui/button";
+import { AlertBell } from "./AlertBell";
 import { useAuth } from "@/stores/auth";
 
 export function TopBar({ onMenu }: { onMenu: () => void }) {
@@ -14,10 +15,7 @@ export function TopBar({ onMenu }: { onMenu: () => void }) {
         <Menu className="h-5 w-5" />
       </Button>
       <div className="flex-1" />
-      {/* Live alert feed arrives with Phase 4 WebSocket alerts */}
-      <Button variant="ghost" size="icon" aria-label="Notifications" title="Alerts arrive in Phase 4">
-        <Bell className="h-4 w-4" />
-      </Button>
+      <AlertBell />
       <span className="hidden text-xs text-muted sm:inline">{user?.email}</span>
       <Button
         variant="ghost"

@@ -1,7 +1,8 @@
 "use client";
 
 import { CheckCircle2, Clock, RefreshCw, X, XCircle } from "lucide-react";
-import { useState } from "react";
+import { useRouter, useSearchParams } from "next/navigation";
+import { Suspense, useState } from "react";
 import { PageHeader } from "@/components/layout/PageHeader";
 import { ReplayView } from "@/components/prediction/ReplayView";
 import { Segmented } from "@/components/prediction/Segmented";
@@ -10,7 +11,8 @@ import { Card } from "@/components/ui/card";
 import type { PredictionListItem } from "@/lib/api-types";
 import { useApi } from "@/lib/hooks";
 import { OUTCOME_LABEL, OUTCOME_TEXT, pct } from "@/lib/prediction-view";
-import { cn } from "@/lib/utils";
+import { cn, fmtTime } from "@/lib/utils";
+import { useAuth } from "@/stores/auth";
 
 const DOMAINS = ["ALL", "FOREX", "STOCK", "SPORTS"] as const;
 const STATUS = ["ALL", "RIGHT", "WRONG", "WAITING"] as const;
@@ -37,10 +39,15 @@ function Result({ p }: { p: PredictionListItem }) {
   );
 }
 
-export default function HistoryPage() {
+function History() {
+  const tz = useAuth((s) => s.user?.timezone);
   const [domain, setDomain] = useState<(typeof DOMAINS)[number]>("ALL");
   const [status, setStatus] = useState<(typeof STATUS)[number]>("ALL");
   const [open, setOpen] = useState<PredictionListItem | null>(null);
+  // Alerts link here as /history?prediction=<id>.
+  const router = useRouter();
+  const linked = useSearchParams().get("prediction");
+  const closeLinked = () => router.replace("/history", { scroll: false });
   const q = `${domain === "ALL" ? "" : `&domain=${domain}`}${STATUS_QUERY[status]}`;
   const { data, loading, error, reload } = useApi<PredictionListItem[]>(`/api/v1/predictions?limit=200${q}`);
 
@@ -71,7 +78,7 @@ export default function HistoryPage() {
             )}
             {data?.map((p) => (
               <tr key={p.id} onClick={() => setOpen(p)} className="cursor-pointer border-b border-border/60 hover:bg-surface-hover">
-                <td className="whitespace-nowrap px-4 py-2 text-muted">{new Date(p.created_at).toLocaleString()}</td>
+                <td className="whitespace-nowrap px-4 py-2 text-muted">{fmtTime(p.created_at, tz)}</td>
                 <td className="px-4 py-2 font-sans">{p.asset_label}</td>
                 <td className="px-4 py-2">{p.horizon}</td>
                 <td className={cn("px-4 py-2 font-semibold", OUTCOME_TEXT[p.predicted_outcome])}>{OUTCOME_LABEL[p.predicted_outcome] ?? p.predicted_outcome}</td>
@@ -100,6 +107,25 @@ export default function HistoryPage() {
           </aside>
         </div>
       )}
+      {linked && !open && (
+        <div className="fixed inset-0 z-40 flex justify-end bg-black/60" onClick={closeLinked}>
+          <aside className="h-full w-full max-w-4xl overflow-y-auto border-l border-border bg-canvas p-5" onClick={(e) => e.stopPropagation()}>
+            <div className="mb-4 flex items-center justify-between gap-3">
+              <h2 className="text-lg font-semibold">Forecast</h2>
+              <Button variant="ghost" size="icon" onClick={closeLinked} aria-label="Close"><X className="h-4 w-4" /></Button>
+            </div>
+            <ReplayView id={linked} />
+          </aside>
+        </div>
+      )}
     </>
+  );
+}
+
+export default function HistoryPage() {
+  return (
+    <Suspense>
+      <History />
+    </Suspense>
   );
 }

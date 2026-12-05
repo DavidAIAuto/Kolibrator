@@ -8,7 +8,8 @@ import { Card } from "@/components/ui/card";
 import type { ReplayResponse } from "@/lib/api-types";
 import { useApi } from "@/lib/hooks";
 import { OUTCOME_LABEL, OUTCOME_TEXT, pct, toView } from "@/lib/prediction-view";
-import { cn } from "@/lib/utils";
+import { cn, fmtTime } from "@/lib/utils";
+import { useAuth } from "@/stores/auth";
 import { AbstentionBanner } from "./AbstentionBanner";
 import { EvidenceSections } from "./EvidenceSections";
 import { ExplanationCard } from "./ExplanationCard";
@@ -23,9 +24,13 @@ function KeyValue({ label, value }: { label: string; value: ReactNode }) {
   );
 }
 
-const when = (iso: string) => new Date(iso).toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" });
+function useWhen() {
+  const tz = useAuth((s) => s.user?.timezone);
+  return (iso: string) => fmtTime(iso, tz);
+}
 
 function OutcomeCard({ r }: { r: ReplayResponse }) {
+  const when = useWhen();
   const p = r.prediction;
   const e = r.evaluation;
   const forecastP = p.probabilities[p.predicted_outcome];
@@ -75,6 +80,7 @@ function OutcomeCard({ r }: { r: ReplayResponse }) {
 }
 
 export function ReplayView({ id }: { id: string }) {
+  const when = useWhen();
   const { data: r, loading, error } = useApi<ReplayResponse>(`/api/v1/predictions/${id}/replay`);
 
   const markers = useMemo<TimeMarker[]>(

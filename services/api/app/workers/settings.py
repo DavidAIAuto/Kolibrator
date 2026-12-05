@@ -12,8 +12,10 @@ from typing import Any, ClassVar
 from arq import cron
 from arq.connections import RedisSettings
 
+from app.alerts import service as alerts
 from app.core.config import get_settings
 from app.core.logging import configure_logging, get_logger
+from app.core.redis import get_redis
 from app.db.repositories import market as mrepo
 from app.db.session import SessionLocal
 from app.engines.sports.training import fit_and_register
@@ -102,6 +104,31 @@ async def grade_predictions(ctx: dict[str, Any]) -> dict[str, int]:
     return out
 
 
+async def evaluate_alerts(ctx: dict[str, Any]) -> dict[str, int]:
+    """Check every watchlist rule and deliver what fires (Phase 4)."""
+    async with SessionLocal() as s:
+        out = await alerts.evaluate_alerts(s, get_redis())
+    if out["fired"]:
+        log.info("evaluate_alerts", **out)
+    return out
+
+
+async def refresh_watched(ctx: dict[str, Any]) -> dict[str, int]:
+    """Keep watched instruments outside the core lists fresh, within the API budget."""
+    async with SessionLocal() as s:
+        out = await alerts.refresh_watched(s, get_redis())
+    log.info("refresh_watched", **out)
+    return out
+
+
+async def poll_telegram(ctx: dict[str, Any]) -> dict[str, int]:
+    async with SessionLocal() as s:
+        out = await alerts.poll_telegram(s, get_redis())
+    if out["linked"]:
+        log.info("telegram_linked", **out)
+    return out
+
+
 async def startup(ctx: dict[str, Any]) -> None:
     configure_logging()
     ctx["settings"] = get_settings()
@@ -119,6 +146,9 @@ class WorkerSettings:
         sync_football_odds,
         refit_football_ratings,
         grade_predictions,
+        evaluate_alerts,
+        refresh_watched,
+        poll_telegram,
     ]
     cron_jobs: ClassVar[list[Any]] = [
         cron(sync_market_data, minute=set(range(0, 60, 5)), run_at_startup=False),
@@ -126,6 +156,10 @@ class WorkerSettings:
         cron(sync_football_odds, hour={7}, minute={30}, run_at_startup=False),
         cron(refit_football_ratings, hour={5}, minute={0}, run_at_startup=False),
         cron(grade_predictions, minute={7, 22, 37, 52}, run_at_startup=True),
+        # Two minutes after each market sync, so a fresh bar is already stored.
+        cron(evaluate_alerts, minute=set(range(2, 60, 5)), run_at_startup=False),
+        cron(refresh_watched, minute={14, 44}, run_at_startup=False),
+        cron(poll_telegram, minute=set(range(60)), run_at_startup=False),
     ]
     on_startup = startup
     on_shutdown = shutdown

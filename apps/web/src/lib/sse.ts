@@ -5,9 +5,8 @@ export interface SSEEvent {
   data: Record<string, unknown>;
 }
 
-/** POST + parse a text/event-stream body (EventSource cannot send auth headers). */
-export async function* postSSE(path: string, body: unknown, signal?: AbortSignal): AsyncGenerator<SSEEvent> {
-  const res = await apiFetch(path, { method: "POST", body: JSON.stringify(body), signal });
+/** Parse a text/event-stream response body into events. */
+async function* readSSE(res: Response): AsyncGenerator<SSEEvent> {
   if (!res.body) return;
   const reader = res.body.getReader();
   const decoder = new TextDecoder();
@@ -26,6 +25,7 @@ export async function* postSSE(path: string, body: unknown, signal?: AbortSignal
         if (line.startsWith("event: ")) event = line.slice(7).trim();
         else if (line.startsWith("data: ")) data += line.slice(6);
       }
+      if (!data && event === "message") continue; // comment / keep-alive frame
       try {
         yield { event, data: data ? JSON.parse(data) : {} };
       } catch {
@@ -33,4 +33,17 @@ export async function* postSSE(path: string, body: unknown, signal?: AbortSignal
       }
     }
   }
+}
+
+/** POST + parse a text/event-stream body (EventSource cannot send auth headers). */
+export async function* postSSE(path: string, body: unknown, signal?: AbortSignal): AsyncGenerator<SSEEvent> {
+  const res = await apiFetch(path, { method: "POST", body: JSON.stringify(body), signal });
+  yield* readSSE(res);
+}
+
+/** GET + parse a long-lived text/event-stream (e.g. the live alert feed). */
+export async function* getSSE(path: string, signal?: AbortSignal): AsyncGenerator<SSEEvent> {
+  const res = await apiFetch(path, { signal });
+  if (!res.ok) throw new Error(`stream failed: ${res.status}`);
+  yield* readSSE(res);
 }

@@ -24,6 +24,11 @@ class Settings(BaseSettings):
     jwt_access_expire_minutes: int = Field(default=15, gt=0)
     jwt_refresh_expire_days: int = Field(default=7, gt=0)
     cors_origins: Annotated[list[str], NoDecode] = ["http://localhost:3000"]
+    # Public URL of the web app, used for links in alert emails and Telegram messages.
+    app_url: str | None = "http://localhost:3000"
+    # "none" is needed when the web app and the API are on different sites (e.g. Vercel +
+    # Railway); the refresh cookie is then always sent with Secure.
+    cookie_samesite: Literal["lax", "strict", "none"] = "lax"
 
     # Database & Cache
     database_url: str = "postgresql+asyncpg://aether:aether_pass@localhost:5432/aether_quant"
@@ -67,6 +72,7 @@ class Settings(BaseSettings):
         "resend_api_key",
         "telegram_bot_token",
         "oanda_account_id",
+        "app_url",
         mode="before",
     )
     @classmethod

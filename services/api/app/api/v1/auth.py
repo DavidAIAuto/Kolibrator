@@ -86,11 +86,22 @@ def _issue_tokens(response: Response, user: User) -> TokenResponse:
         refresh,
         max_age=s.jwt_refresh_expire_days * 86400,
         httponly=True,
-        secure=s.environment in ("staging", "production"),
-        samesite="lax",
+        secure=s.environment in ("staging", "production") or s.cookie_samesite == "none",
+        samesite=s.cookie_samesite,
         path=_COOKIE_PATH,
     )
     return TokenResponse(access_token=access, expires_in=s.jwt_access_expire_minutes * 60)
+
+
+def _clear_refresh_cookie(response: Response) -> None:
+    s = get_settings()
+    response.delete_cookie(
+        REFRESH_COOKIE,
+        path=_COOKIE_PATH,
+        httponly=True,
+        secure=s.environment in ("staging", "production") or s.cookie_samesite == "none",
+        samesite=s.cookie_samesite,
+    )
 
 
 @router.post("/register", response_model=UserPublic, status_code=status.HTTP_201_CREATED)
@@ -134,7 +145,7 @@ async def refresh(
     payload = decode_token(aq_refresh, "refresh")
     if await _is_revoked(payload):
         # Reuse of a rotated (or logged-out) refresh token: refuse and clear the cookie.
-        response.delete_cookie(REFRESH_COOKIE, path=_COOKIE_PATH)
+        _clear_refresh_cookie(response)
         raise AuthError("Session expired, please sign in again")
     try:
         user_id = uuid.UUID(str(payload["sub"]))
@@ -152,7 +163,7 @@ async def logout(response: Response, aq_refresh: Annotated[str | None, Cookie()]
     if aq_refresh:
         with contextlib.suppress(AuthError):  # already invalid or expired: nothing to revoke
             await _revoke(decode_token(aq_refresh, "refresh"))
-    response.delete_cookie(REFRESH_COOKIE, path=_COOKIE_PATH)
+    _clear_refresh_cookie(response)
 
 
 @router.get("/me", response_model=UserPublic)
