@@ -17,7 +17,12 @@ from app.core.logging import get_logger
 from app.db.models import Instrument, SportsFixture
 from app.db.repositories import market as mrepo
 from app.db.repositories import sports as srepo
-from app.providers.base import ProviderError, ProviderUnavailable, classify_bar_freshness
+from app.providers.base import (
+    LocalRateLimited,
+    ProviderError,
+    ProviderUnavailable,
+    classify_bar_freshness,
+)
 from app.providers.footballdata import LEAGUES_BY_CODE as FD_LEAGUES
 from app.providers.footballdata import FDMatch
 from app.providers.oddsapi import OddsEvent, match_event, match_team
@@ -61,7 +66,7 @@ async def fetch_bars(
             df = await mrepo.load_ohlcv(session, inst.id, timeframe, limit=max(limit, 2000))
             return Bars(df, bundle.freshness, bundle.fetched_at, "twelvedata")
         except ProviderUnavailable as exc:
-            if "rate limit" in str(exc) and waited < wait_s:
+            if isinstance(exc, LocalRateLimited) and waited < wait_s:
                 await asyncio.sleep(RATE_LIMIT_POLL_S)
                 waited += RATE_LIMIT_POLL_S
                 continue

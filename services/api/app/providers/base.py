@@ -54,6 +54,11 @@ class ProviderUnavailable(ProviderError):
     """No usable data: not configured, circuit open, or upstream down with no cache."""
 
 
+class LocalRateLimited(ProviderUnavailable):
+    """Our own per-minute limiter said no: a wait, not an outage. The data is fine; the
+    caller may retry in a few seconds."""
+
+
 class CircuitOpenError(ProviderUnavailable):
     pass
 
@@ -166,7 +171,7 @@ class BaseHTTPProvider:
             raise CircuitOpenError(f"{self.name}: circuit open")
         limiter = self.bucket if bucket is True else (bucket or None)
         if limiter is not None and not await limiter.try_acquire():
-            raise ProviderUnavailable(f"{self.name}: local rate limit reached")
+            raise LocalRateLimited(f"{self.name}: local rate limit reached")
         try:
             resp = await self.client.get(
                 f"{self.base_url}{path}",
@@ -205,15 +210,20 @@ class BaseHTTPProvider:
         fetch: Callable[[], Awaitable[M]],
         *,
         mark_stale: Callable[[M], M],
+        raise_rate_limited: bool = False,
     ) -> M:
         """Read-through cache. Fresh hit → return; miss → fetch & store (+ last-good copy);
-        fetch failure → last-good copy passed through `mark_stale`; none → unavailable."""
+        fetch failure → last-good copy passed through `mark_stale`; none → unavailable.
+        With `raise_rate_limited`, hitting our own limiter is re-raised instead of serving
+        the old copy, so an interactive caller can wait for the next slot."""
         hit = await cache_get_json(self.redis, key)
         if hit is not None:
             return model.model_validate(hit)
         try:
             fresh = await fetch()
         except ProviderError as exc:
+            if raise_rate_limited and isinstance(exc, LocalRateLimited):
+                raise
             last_good = await cache_get_json(self.redis, f"{key}:lkg")
             if last_good is None:
                 if isinstance(exc, ProviderUnavailable):

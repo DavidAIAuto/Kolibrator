@@ -165,6 +165,29 @@ async def test_upstream_failure_serves_last_good_copy_as_stale(redis: FakeAsyncR
     assert stale.bars == first.bars  # same real data, only relabelled
 
 
+async def test_local_rate_limit_is_raised_not_hidden_behind_old_copy(
+    redis: FakeAsyncRedis,
+) -> None:
+    """Hitting our own per-minute limit must surface (so an analysis can wait for a slot),
+    not silently return an hours-old cached copy labelled stale."""
+    from app.providers.base import LocalRateLimited
+
+    class NoTokens:
+        async def try_acquire(self, cost: float = 1.0) -> bool:
+            return False
+
+    td = TwelveDataProvider(
+        "k",
+        redis,
+        client=mock_client(lambda _: httpx.Response(200, json={"values": _recent_bars()})),
+    )
+    await td.get_ohlcv("EUR/USD", "1h", 3)  # stores a last-good copy
+    await redis.delete("aq:ohlcv:twelvedata:EUR/USD:1h")  # primary TTL expired
+    td.bucket = NoTokens()  # type: ignore[assignment]
+    with pytest.raises(LocalRateLimited):
+        await td.get_ohlcv("EUR/USD", "1h", 3)
+
+
 async def test_non_retryable_4xx_does_not_trip_breaker(redis: FakeAsyncRedis) -> None:
     td = TwelveDataProvider("k", redis, client=mock_client(lambda _: httpx.Response(404)))
     for _ in range(4):

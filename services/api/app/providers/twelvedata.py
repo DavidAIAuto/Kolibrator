@@ -118,6 +118,9 @@ class TwelveDataProvider(BaseHTTPProvider, MarketDataProvider):
             OHLCVBundle,
             fetch,
             mark_stale=stale_bundle,
+            # Analyses wait for a free slot (data_sync.fetch_bars) rather than run on an
+            # hours-old copy; background jobs fall back to the bars stored in Postgres.
+            raise_rate_limited=True,
         )
 
     async def get_latest_quote(self, symbol: str) -> Quote:
