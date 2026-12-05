@@ -29,6 +29,9 @@ class Settings(BaseSettings):
     # "none" is needed when the web app and the API are on different sites (e.g. Vercel +
     # Railway); the refresh cookie is then always sent with Secure.
     cookie_samesite: Literal["lax", "strict", "none"] = "lax"
+    # Run the ARQ worker (scheduled syncs, grading, alerts) inside the API process instead
+    # of a separate one: one small machine for both, e.g. on a free hosting allowance.
+    run_worker_in_api: bool = False
 
     # Database & Cache
     database_url: str = "postgresql+asyncpg://aether:aether_pass@localhost:5432/aether_quant"

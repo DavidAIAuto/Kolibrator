@@ -19,11 +19,13 @@ RUN uv sync --frozen --no-dev
 
 COPY services/api/ ./
 
-# Run as an unprivileged user; it owns the artifacts dir so training can write models.
+# The app runs as an unprivileged user; docker-entrypoint.sh drops root after handing it
+# the artifacts dir (a mounted volume is root-owned), so training can write models.
 RUN useradd --create-home --uid 10001 app \
     && mkdir -p /app/artifacts/models \
-    && chown -R app:app /app/artifacts
-USER app
+    && chown -R app:app /app/artifacts \
+    && chmod +x /app/docker-entrypoint.sh
+ENTRYPOINT ["/app/docker-entrypoint.sh"]
 
 EXPOSE 8000
 # Hosting platforms pass $PORT. --proxy-headers trusts X-Forwarded-For only from the

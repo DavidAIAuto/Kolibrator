@@ -176,3 +176,7 @@ class WorkerSettings:
     on_startup = startup
     on_shutdown = shutdown
     job_timeout = 1800  # the refit and a first full football sync can take minutes
+    # Few jobs at once and a relaxed poll: keeps memory low when sharing the API's machine
+    # and Redis traffic well inside small hosted plans (cron timing is unaffected).
+    max_jobs = 2
+    poll_delay = 2.0

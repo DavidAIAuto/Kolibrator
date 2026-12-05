@@ -2,19 +2,24 @@
 # Image: ./Dockerfile, built from the repository root.
 #
 # Secrets (set with `fly secrets set -a kolibrator NAME=value`, never in this file):
-#   JWT_SECRET_KEY (required in production), DATABASE_URL (Postgres with TimescaleDB
-#   and pgvector, postgresql+asyncpg://...), REDIS_URL, CORS_ORIGINS and APP_URL (the
+#   JWT_SECRET_KEY (required in production), DATABASE_URL (Postgres with pgvector;
+#   TimescaleDB optional; postgresql+asyncpg://...), REDIS_URL, CORS_ORIGINS and APP_URL (the
 #   Vercel site's https:// address), and the provider/LLM API keys from .env.example.
 #
-# Once DATABASE_URL and REDIS_URL point at real services:
-#   - run migrations: fly ssh console -a kolibrator -C "alembic upgrade head"
-#   - add the background worker by adding a [processes] section, e.g.
-#       app = "sh -c 'exec uvicorn app.main:app --host 0.0.0.0 --port 8000 --proxy-headers'"
-#       worker = "arq app.workers.settings.WorkerSettings"
-#     and `processes = ["app"]` under [http_service].
+# Free-tier layout (fits Fly's $5/month allowance): ONE always-on 512 MB machine runs
+# the API and the background worker together (RUN_WORKER_IN_API), with trained models on
+# a 1 GB volume. Keep exactly one machine: the worker's scheduled jobs must not run twice,
+# and a volume attaches to a single machine.
+#   fly volumes create kolibrator_models --size 1 --region iad -a kolibrator
+#   fly scale count 1 -a kolibrator
+# Migrations: fly ssh console -a kolibrator -C "alembic upgrade head"
+# Models: copy services/api/artifacts/models/* to /app/artifacts/models with fly sftp.
 
 app = "kolibrator"
 primary_region = "iad"
+# The API plus worker idle at about 210 MB; swap absorbs peaks such as the daily rating
+# refit instead of the machine being killed for running out of memory.
+swap_size_mb = 1024
 
 [build]
   dockerfile = "Dockerfile"
@@ -26,13 +31,19 @@ primary_region = "iad"
   FORWARDED_ALLOW_IPS = "*"
   # The web app (Vercel) and this API are on different sites.
   COOKIE_SAMESITE = "none"
+  RUN_WORKER_IN_API = "true"
+
+[mounts]
+  source = "kolibrator_models"
+  destination = "/app/artifacts"
 
 [http_service]
   internal_port = 8000
   force_https = true
-  auto_stop_machines = "stop"
+  # Always on: the built-in worker runs scheduled syncs, grading and alerts.
+  auto_stop_machines = "off"
   auto_start_machines = true
-  min_machines_running = 0
+  min_machines_running = 1
 
   [[http_service.checks]]
     grace_period = "30s"
@@ -42,7 +53,6 @@ primary_region = "iad"
     timeout = "5s"
 
 [[vm]]
-  # pandas, scikit-learn and LightGBM need more than the 256 MB default.
-  memory = "1gb"
+  memory = "512mb"
   cpu_kind = "shared"
   cpus = 1

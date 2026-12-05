@@ -15,21 +15,36 @@ from pgvector.sqlalchemy import Vector
 from sqlalchemy import Text
 from sqlalchemy.dialects import postgresql
 
-from alembic import op
+from alembic import context, op
 
 revision: str = "0001_initial_schema"
 down_revision: str | None = None
 branch_labels: str | Sequence[str] | None = None
 depends_on: str | Sequence[str] | None = None
 
-EXTENSIONS = ("timescaledb", "vector", "pgcrypto")
+EXTENSIONS = ("vector", "pgcrypto")
 
 # table -> time partitioning column. Both PKs lead with the time column (Timescale
 # requires every unique index to include the partition column).
 HYPERTABLES = {"market_ohlcv": "time", "sports_odds_snapshots": "captured_at"}
 
 
+def _timescale_available() -> bool:
+    """TimescaleDB is optional: hypertables only speed up the two time-series tables, and
+    nothing queries Timescale features at runtime. Hosted Postgres without it (e.g. the
+    Supabase free tier) gets plain tables. Offline SQL rendering assumes it is present."""
+    if context.is_offline_mode():
+        return True
+    row = op.get_bind().execute(
+        sa.text("SELECT 1 FROM pg_available_extensions WHERE name = 'timescaledb'")
+    )
+    return row.scalar() is not None
+
+
 def upgrade() -> None:
+    timescale = _timescale_available()
+    if timescale:
+        op.execute("CREATE EXTENSION IF NOT EXISTS timescaledb")
     for ext in EXTENSIONS:
         op.execute(f"CREATE EXTENSION IF NOT EXISTS {ext}")
 
@@ -641,7 +656,7 @@ def upgrade() -> None:
     )
 
     # Default Timescale time index is redundant: each PK already leads with the time column.
-    for table, time_col in HYPERTABLES.items():
+    for table, time_col in HYPERTABLES.items() if timescale else ():
         op.execute(
             f"SELECT create_hypertable('{table}', by_range('{time_col}'), "
             "create_default_indexes => FALSE)"

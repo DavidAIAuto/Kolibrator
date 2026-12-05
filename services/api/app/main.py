@@ -1,3 +1,5 @@
+import asyncio
+import contextlib
 from collections.abc import AsyncIterator, Awaitable, Callable
 from contextlib import asynccontextmanager
 
@@ -19,9 +21,27 @@ log = get_logger(__name__)
 
 @asynccontextmanager
 async def lifespan(_: FastAPI) -> AsyncIterator[None]:
-    yield
-    await close_redis()
-    await engine.dispose()
+    worker = None
+    task: asyncio.Task[None] | None = None
+    if settings.run_worker_in_api:
+        from arq.worker import create_worker
+
+        from app.workers.settings import WorkerSettings
+
+        # Signals stay with uvicorn; the worker is closed below on shutdown.
+        worker = create_worker(WorkerSettings, handle_signals=False)  # type: ignore[arg-type]
+        task = asyncio.create_task(worker.async_run())
+        log.info("worker_started_in_api")
+    try:
+        yield
+    finally:
+        if worker is not None and task is not None:
+            await worker.close()
+            task.cancel()
+            with contextlib.suppress(asyncio.CancelledError, Exception):
+                await task
+        await close_redis()
+        await engine.dispose()
 
 
 app = FastAPI(
